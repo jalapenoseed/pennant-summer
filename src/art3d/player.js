@@ -4,7 +4,7 @@ import * as THREE from '../vendor/three.module.js';
 // or approved likenesses of historical ballplayers.
 const geometry = {
   sphere: new THREE.SphereGeometry(1, 12, 8),
-  limb: new THREE.CylinderGeometry(1, 1, 1, 10),
+  limb: new THREE.CylinderGeometry(1, .83, 1, 10),
   shoe: new THREE.SphereGeometry(1, 12, 8),
 };
 
@@ -12,7 +12,7 @@ function clothTexture(stripe) {
   const canvas = document.createElement('canvas'); canvas.width = 128; canvas.height = 128;
   const c = canvas.getContext('2d'); c.fillStyle = '#eee5d1'; c.fillRect(0,0,128,128);
   for (let i=0;i<128;i+=4) { c.fillStyle = i%8 ? '#e9e0cc' : '#f3ead7'; c.fillRect(0,i,128,1); }
-  if(stripe) for(let i=8;i<128;i+=25) { c.fillStyle='#9e4140';c.fillRect(i,0,2,128); }
+  if(stripe) for(let i=5;i<128;i+=12) { c.fillStyle='#a34f47';c.fillRect(i,0,1,128); }
   const t=new THREE.CanvasTexture(canvas); t.colorSpace=THREE.SRGBColorSpace;
   t.wrapS=t.wrapT=THREE.RepeatWrapping; t.anisotropy=4; return t;
 }
@@ -76,12 +76,12 @@ export function createPlayer(spec, materials) {
   const skin=materials.skin[seed%materials.skin.length];
   const group=new THREE.Group();group.name=`player-${spec.id}`;group.scale.setScalar(1.14);
   const hips=new THREE.Bone();hips.position.y=.93;group.add(hips);
-  ellipsoid(hips,kit.cloth,.245,.18,.16,0,.02,0);
+  ellipsoid(hips,kit.cloth,.232,.18,.155,0,-.005,0);
   // Tapered wool jersey: a broad adult chest, visible waist, short sleeves.
   const torso=new THREE.Bone();hips.add(torso);
-  const chest = new THREE.Mesh(new THREE.CylinderGeometry(.255,.207,.56,12),kit.cloth);
-  chest.scale.z=.68;chest.position.y=.32;chest.castShadow=chest.receiveShadow=true;torso.add(chest);
-  ellipsoid(torso,kit.cloth,.28,.12,.175,0,.54,0);
+  const profile=[[.205,.045],[.213,.16],[.227,.34],[.265,.49],[.237,.565],[.095,.63]].map(([r,y])=>new THREE.Vector2(r,y));
+  const chest = new THREE.Mesh(new THREE.LatheGeometry(profile,16),kit.cloth);
+  chest.scale.z=.70;chest.castShadow=chest.receiveShadow=true;torso.add(chest);
   const belt=cylinder(hips,materials.dark,.224,.045,0,.055,0);belt.scale.z=.73;
   const buckle=new THREE.Mesh(new THREE.BoxGeometry(.055,.04,.02),materials.stitch);buckle.position.set(0,.058,.166);hips.add(buckle);
   for(let i=0;i<4;i++) ellipsoid(torso,materials.pale,.013,.013,.007,0,.15+i*.11,.174);
@@ -111,10 +111,12 @@ export function createPlayer(spec, materials) {
   const arms=[];
   for(const side of [-1,1]) {
     const shoulder=new THREE.Bone();shoulder.position.set(side*.255,.53,0);torso.add(shoulder);
-    ellipsoid(shoulder,kit.cloth,.115,.14,.116,side*.02,-.06,0);
-    limb(shoulder,kit.trim,.19,.081);
+    ellipsoid(shoulder,kit.cloth,.103,.065,.103,0,-.015,0);
+    cylinder(shoulder,kit.cloth,.090,.20,0,-.09,0,.102);
+    cylinder(shoulder,kit.trim,.083,.045,0,-.195,0,.085);
     limb(shoulder,skin,.29,.073);
     const elbow=new THREE.Bone();elbow.position.y=-.29;shoulder.add(elbow);
+    ellipsoid(elbow,skin,.064,.061,.061,0,0,0);
     limb(elbow,skin,.27,.058);
     const hand=new THREE.Bone();hand.position.y=-.28;elbow.add(hand);
     ellipsoid(hand,skin,.064,.082,.053,0,-.01,0);
@@ -125,6 +127,7 @@ export function createPlayer(spec, materials) {
     const thigh=new THREE.Bone();thigh.position.set(side*.125,-.005,0);hips.add(thigh);
     limb(thigh,kit.cloth,.40,.12);
     const knee=new THREE.Bone();knee.position.y=-.40;thigh.add(knee);
+    ellipsoid(knee,kit.cloth,.096,.083,.092,0,.012,0);
     limb(knee,kit.cloth,.19,.095);
     const sock=limb(knee,kit.trim,.37,.069);sock.position.y=-.23;
     const stirrup=limb(knee,materials.pale,.12,.071);stirrup.position.y=-.36;
@@ -212,13 +215,14 @@ export function createPlayer(spec, materials) {
     } else if(data.role==='B') {
       const swinging=action.includes('swing')||action.includes('bat')&&p>0;
       const swing=swinging?Math.sin(Math.min(p,1)*Math.PI*.62):0;
-      torso.rotation.y=-.45-swing*.30;head.rotation.y=-Math.PI/2-torso.rotation.y;
+      const handedSide=(data.x??0)>0?-1:1;
+      torso.rotation.y=handedSide*(-.45-swing*.30);head.rotation.y=-group.rotation.y-torso.rotation.y;
       legs[0].thigh.rotation.x=-.12;legs[1].thigh.rotation.x=.10;
       legs[0].knee.rotation.x=legs[1].knee.rotation.x=.18;
       hips.position.y=.90;
       const target=data.contactTarget||{x:0,y:.95,z:.3};
       const contactGripY=THREE.MathUtils.clamp((target.y+.30)/1.14-.9,.12,.52);
-      const grip=new THREE.Vector3(.10,.44,.20).lerp(new THREE.Vector3(0,contactGripY,.38),swing);
+      const grip=new THREE.Vector3(.10*handedSide,.44,.20).lerp(new THREE.Vector3(0,contactGripY,.38),swing);
       aimArm(arms[1],grip,1);
       group.updateMatrixWorld(true);
       const gripWorld=arms[1].hand.getWorldPosition(new THREE.Vector3());
@@ -231,10 +235,11 @@ export function createPlayer(spec, materials) {
       // Both hands remain on the handle throughout the swing.
       const leftGrip=torso.worldToLocal(gripWorld.clone().addScaledVector(direction,.055));
       aimArm(arms[0],leftGrip,-1);
-    } else if(catching||action.includes('field')||action.includes('catch')||action.includes('ready')) {
-      hips.position.y=catching?.64:.83;torso.rotation.x=catching?.14:.22;
-      legs[0].thigh.rotation.set(-.9,0,-.3);legs[1].thigh.rotation.set(-.9,0,.3);
-      legs[0].knee.rotation.x=legs[1].knee.rotation.x=1.2;
+    } else if(catching||action.includes('field')||action.includes('catch')||action.includes('ready')||(action==='idle'&&!['P','R'].includes(data.role))) {
+      hips.position.y=catching?.51:.84;torso.rotation.x=catching?.24:.16;
+      legs[0].thigh.rotation.set(catching?-1.1:-.35,0,-.19);legs[1].thigh.rotation.set(catching?-1.1:-.35,0,.19);
+      legs[0].knee.rotation.x=legs[1].knee.rotation.x=catching?2.0:.58;
+      legs[0].foot.rotation.x=legs[1].foot.rotation.x=catching?-.9:-.23;
       arms[0].shoulder.rotation.x=-.78;arms[0].elbow.rotation.x=-.32;
       arms[1].shoulder.rotation.x=-.5;arms[1].elbow.rotation.x=-.55;
       if(action.includes('catch')){arms[0].shoulder.rotation.x=-1.8;arms[0].elbow.rotation.x=-.1;}

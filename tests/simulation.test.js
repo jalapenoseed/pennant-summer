@@ -33,7 +33,12 @@ test('initial match exposes a 3D nine-defender field and Ray Culp on the mound',
   assert.equal(state.battingTeam, 'away');
   assert.equal(state.players.filter(p => !['B', 'R'].includes(p.role)).length, 9);
   assert.equal(state.players.find(p => p.role === 'P').z, 18.44);
-  assert.deepEqual(BASES[1], { x: 19.4, z: 19.4 });
+  assert.deepEqual(BASES[1], { x: -19.4, z: 19.4 });
+  assert.deepEqual(BASES[3], { x: 19.4, z: 19.4 });
+  assert.ok(state.players.find(p => p.role === '1B').x < 0);
+  assert.ok(state.players.find(p => p.role === '3B').x > 0);
+  assert.ok(state.players.find(p => p.role === 'B').x > 0);
+  assert.equal(state.players.find(p => p.role === 'B').angle, -Math.PI / 2);
   assert.equal(state.scheduledInnings, 3);
 });
 

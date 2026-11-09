@@ -116,7 +116,7 @@ async function state(page) {
   }), 15000, 'Game state read');
 }
 async function testViewport(spec) {
-  const required = 'WebGL2 canvas initialized|title hides on play|historical rules selected|Culp team begins pitching|historical special button hidden|camera change releases keyboard focus|pitch selection updates control label|input launches a pitch|selected curve reaches the simulation|historical pitch has no special|pause state is active|pause freezes game state|pause control resumes|sound button toggles|arcade rules selected|arcade special launches and spends energy|Houston is selectable and bats first|no horizontal overflow|no page exceptions|no console errors|no failed application requests'.split('|');
+  const required = '3D renderer and canvas initialized|title hides on play|historical rules selected|Culp team begins pitching|historical special button hidden|camera change releases keyboard focus|pitch selection updates control label|projected aim moves right|input launches a pitch|selected curve reaches the simulation|historical pitch has no special|pause state is active|pause freezes game state|pause control resumes|sound button toggles|arcade rules selected|arcade special launches and spends energy|Houston is selectable and bats first|no horizontal overflow|no page exceptions|no console errors|no failed application requests'.split('|');
   required.push(...(spec.options.isMobile ? ['touch pitch selector visible', 'touch direction moves aim', 'touch action visible', 'arcade special button visible'] : ['keyboard moves aim']));
   const expectedChecks = required.map(s => spec.name + ' ' + s);
   for (const name of logProofNames) if (name.startsWith(spec.name + '-') && !name.endsWith('-failure')) expectedChecks.push(name + ' screenshot written');
@@ -142,10 +142,12 @@ async function testViewport(spec) {
       record.timings.qaHookWaitMs = Math.round(performance.now() - hookStarted);
       record.timings.startupMs = Math.round(performance.now() - started);
     }
-    const canvas = await deadline(page.locator('#game').evaluate(el => ({ width: el.width, height: el.height, webgl2: Boolean(el.getContext('webgl2')), bounds: el.getBoundingClientRect().toJSON() })), 10000, 'Canvas inspection');
-    const renderer = await evaluate(page, () => window.__pennant?.scene?.getStats?.() || null);
-    check(spec.name + ' WebGL2 canvas initialized', canvas.webgl2 && canvas.width > 0 && canvas.height > 0 && renderer?.drawCalls > 0, { canvas, renderer });
     await snap(page, record, spec.name + '-title');
+    const visual = await evaluate(page, () => {
+      const el = document.querySelector('#game');
+      return { canvas: el ? { width: el.width, height: el.height } : null, renderer: window.__pennant?.scene?.getStats?.() || null };
+    });
+    check(spec.name + ' 3D renderer and canvas initialized', visual.canvas?.width > 0 && visual.canvas?.height > 0 && visual.renderer?.renderer === 'Three.js' && visual.renderer?.drawCalls > 0, visual);
     await checkpoint(spec.name + ': historical controls');
     await page.locator('#ruleset').selectOption('historical');
     await page.locator('#play').click();
@@ -171,6 +173,8 @@ async function testViewport(spec) {
     }
     await page.waitForFunction(() => document.querySelector('#pitch-select')?.textContent === 'CURVE', undefined, { timeout: 5000, polling: 100 });
     check(spec.name + ' pitch selection updates control label', (await page.locator('#pitch-select').textContent()) === 'CURVE');
+    await page.waitForTimeout(750);
+    const projectedBefore = await evaluate(page, () => { const el = document.querySelector('#aim'); return { x: parseFloat(el.style.left), visible: !el.hidden }; });
     if (!spec.options.isMobile) {
       const aimBefore = (await state(page)).aim;
       await deadline(page.keyboard.down('ArrowRight'), 10000, 'Aim key down');
@@ -199,6 +203,8 @@ async function testViewport(spec) {
       if (bounds) await deadline(page.touchscreen.tap(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2), 10000, 'Touch action');
       await page.waitForTimeout(100);
     }
+    const projectedAfter = await evaluate(page, () => { const el = document.querySelector('#aim'); return { x: parseFloat(el.style.left), visible: !el.hidden }; });
+    check(spec.name + ' projected aim moves right', projectedBefore.visible && projectedAfter.visible && Number.isFinite(projectedBefore.x) && projectedAfter.x > projectedBefore.x, { before: projectedBefore, after: projectedAfter });
     const after = await state(page);
     record.evidence.push({ event: 'after-user-pitch-input', state: after });
     check(spec.name + ' input launches a pitch', before.phase === 'ready' && after.phase === 'pitch' && after.pitchCount === before.pitchCount + 1 && Boolean(after.pitch), { before, after });

@@ -8,20 +8,21 @@ function material(color,extras={}){return new THREE.MeshStandardMaterial({color,
 function mesh(parent,geo,mat,x=0,y=0,z=0){const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;}
 function box(parent,mat,w,h,d,x,y,z){return mesh(parent,new THREE.BoxGeometry(w,h,d),mat,x,y,z);}
 function rod(parent,mat,a,b,r=.08){const av=new THREE.Vector3(...a),bv=new THREE.Vector3(...b),d=bv.clone().sub(av);const m=mesh(parent,new THREE.CylinderGeometry(r,r,d.length(),6),mat,...av.clone().add(bv).multiplyScalar(.5).toArray());m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());return m;}
-function flatShape(parent,points,mat,y){const s=new THREE.Shape();s.moveTo(points[0][0],-points[0][1]);for(const p of points.slice(1))s.lineTo(p[0],-p[1]);s.closePath();const m=mesh(parent,new THREE.ShapeGeometry(s),mat);m.rotation.x=-Math.PI/2;m.position.y=y;m.castShadow=false;return m;}
+function flatShape(parent,points,mat,y){const s=new THREE.Shape();s.moveTo(points[0][0],-points[0][1]);for(const p of points.slice(1))s.lineTo(p[0],-p[1]);s.closePath();const geometry=new THREE.ShapeGeometry(s);if(mat.map){const p=geometry.attributes.position,uv=geometry.attributes.uv;for(let i=0;i<p.count;i++)uv.setXY(i,p.getX(i)/140,p.getY(i)/140);uv.needsUpdate=true;}const m=mesh(parent,geometry,mat);m.rotation.x=-Math.PI/2;m.position.y=y;m.castShadow=false;return m;}
 function planeGround(parent,mat,w,h,x,z,y=.012){const m=mesh(parent,new THREE.PlaneGeometry(w,h),mat,x,y,z);m.rotation.x=-Math.PI/2;m.castShadow=false;return m;}
 
 export function createStadium(scene) {
   const root=new THREE.Group();root.name='Original urban ballpark';scene.add(root);
   let seed=1963;const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)|0;return(seed>>>0)/4294967296;};
   const turf=canvasTexture(512,512,(c,w,h)=>{
-    c.fillStyle='#598f3d';c.fillRect(0,0,w,h);
-    for(let y=0;y<8;y++)for(let x=0;x<8;x++){c.fillStyle=(x+y)%2?'#689c46':'#568d3d';c.fillRect(x*64,y*64,64,64);}
+    c.fillStyle='#56833e';c.fillRect(0,0,w,h);
+    for(let y=0;y<8;y++)for(let x=0;x<8;x++){c.fillStyle=(x+y)%2?'#629046':'#53823e';c.fillRect(x*64,y*64,64,64);}
+    for(let i=0;i<180;i++){c.fillStyle=random()>.5?'rgba(179,191,94,.035)':'rgba(28,75,31,.035)';c.beginPath();c.ellipse(random()*w,random()*h,8+random()*23,3+random()*11,0,0,Math.PI*2);c.fill();}
     for(let i=0;i<14000;i++){c.fillStyle=random()>.5?'rgba(221,228,143,.10)':'rgba(22,67,31,.10)';c.fillRect(random()*w,random()*h,1,2);}
   });turf.wrapS=turf.wrapT=THREE.RepeatWrapping;turf.repeat.set(3,3);
-  const soil=canvasTexture(256,256,(c,w,h)=>{c.fillStyle='#bd8054';c.fillRect(0,0,w,h);for(let i=0;i<6000;i++){c.fillStyle=random()>.5?'rgba(241,192,119,.25)':'rgba(112,63,37,.18)';c.fillRect(random()*w,random()*h,1+random()*2,1);}});soil.wrapS=soil.wrapT=THREE.RepeatWrapping;soil.repeat.set(8,8);
+  const soil=canvasTexture(256,256,(c,w,h)=>{c.fillStyle='#b98a60';c.fillRect(0,0,w,h);for(let i=0;i<300;i++){c.fillStyle=random()>.5?'rgba(220,182,126,.08)':'rgba(103,69,43,.055)';c.beginPath();c.ellipse(random()*w,random()*h,3+random()*15,1+random()*5,random(),0,Math.PI*2);c.fill();}for(let i=0;i<6000;i++){c.fillStyle=random()>.5?'rgba(241,205,153,.25)':'rgba(112,73,44,.16)';c.fillRect(random()*w,random()*h,1+random()*2,1);}});soil.wrapS=soil.wrapT=THREE.RepeatWrapping;soil.repeat.set(8,8);
   const brick=canvasTexture(256,256,(c,w,h)=>{c.fillStyle='#b67c60';c.fillRect(0,0,w,h);for(let y=0;y<16;y++)for(let x=-1;x<9;x++){c.fillStyle=['#9f5843','#a7634c','#a85c48','#92503e','#b56d52'][Math.floor(random()*5)];c.fillRect(x*34+(y%2)*17,y*16+2,31,12);}});brick.wrapS=brick.wrapT=THREE.RepeatWrapping;brick.repeat.set(3,2);
-  const grass=material('#f2edc1',{map:turf}),dirt=material('#e7bc8b',{map:soil});
+  const grass=material('#ffffff',{map:turf}),dirt=material('#ffffff',{map:soil});
   const green=material('#235b48'),greenLight=material('#42775c'),greenDark=material('#163f36'),cream=material('#ece1bd'),brickMat=material('#b5a18a',{map:brick}),rail=material('#a4b7a0'),concrete=material('#a89c7c'),chalk=material('#f4e8c5'),roof=material('#436c58');
   planeGround(root,material('#8e9c62'),420,420,0,60,-.12);
   flatShape(root,[[-95,-34],[95,-34],[106,70],[73,113],[0,132],[-73,113],[-106,70]],grass,0);
@@ -29,11 +30,13 @@ export function createStadium(scene) {
   const boundary=Array.from({length:37},(_,i)=>{const a=-Math.PI/4+i*Math.PI/72;return[Math.sin(a)*fieldRadius,Math.cos(a)*fieldRadius];});
   const adAnchors=[boundary[0],boundary[8],boundary[18],boundary[28],boundary[36]];
   // Continuous clay apron around the infield, with an inset grass diamond.
-  const apron=[[-3,-4],[3,-4],[26,20],[20,35],[0,46],[-20,35],[-26,20]];
+  const apron=[[-3,-4],[3,-4],...Array.from({length:33},(_,i)=>{const a=Math.PI/2-i*Math.PI/32;return[Math.sin(a)*28,18.44+Math.cos(a)*28];})];
   flatShape(root,apron,dirt,.015);
   flatShape(root,[[0,5.3],[14.8,20.1],[0,34.9],[-14.8,20.1]],grass,.025);
-  const homeClay=mesh(root,new THREE.CircleGeometry(4.8,48),dirt,0,.025,0);homeClay.rotation.x=-Math.PI/2;homeClay.castShadow=false;
-  const mound=mesh(root,new THREE.CylinderGeometry(2.7,3.1,.30,48),dirt,0,.12,18.44);mound.castShadow=false;
+  const smallSoil=soil.clone();smallSoil.repeat.set(1,1);smallSoil.needsUpdate=true;const closeDirt=material('#f1ddc3',{map:smallSoil});
+  const homeClay=mesh(root,new THREE.CircleGeometry(4.8,48),closeDirt,0,.028,0);homeClay.rotation.x=-Math.PI/2;homeClay.castShadow=false;
+  const mound=mesh(root,new THREE.CylinderGeometry(2.7,3.1,.30,48),closeDirt,0,.12,18.44);mound.castShadow=false;
+  const rake=material('#a87e59');for(let i=0;i<5;i++){const ring=mesh(root,new THREE.RingGeometry(1.4+i*.28,1.415+i*.28,40),rake,0,.275,18.44);ring.rotation.x=-Math.PI/2;ring.castShadow=false;}
   box(root,chalk,.61,.035,.15,0,.29,18.4);
   for(const [x,z] of [[19.4,19.4],[0,38.8],[-19.4,19.4]]){const b=box(root,chalk,.45,.10,.45,x,.07,z);b.rotation.y=Math.PI/4;}
   flatShape(root,[[-.216,.215],[.216,.215],[.216,-.02],[0,-.23],[-.216,-.02]],chalk,.055);

@@ -1,6 +1,7 @@
 /**
  * Pennant Summer: deterministic three-inning baseball preview.
- * Metres, +Y up, +Z from home plate toward centre field; yaw faces +Z at zero.
+ * Metres, +Y up, +Z from home plate toward centre field; +X toward third base.
+ * From the plate camera, screen-right is -X. Yaw faces +Z at zero.
  * This is a playable simplified model: no steals, substitutions, errors,
  * appeals, infield-fly calls, bunts, or manual tag-ups. Fly catches return
  * runners to their original bases. Teams use placeholder lineup labels.
@@ -8,19 +9,21 @@
 
 export const BASES = Object.freeze([
   Object.freeze({ x: 0, z: 0 }),
-  Object.freeze({ x: 19.4, z: 19.4 }),
-  Object.freeze({ x: 0, z: 38.8 }),
   Object.freeze({ x: -19.4, z: 19.4 }),
+  Object.freeze({ x: 0, z: 38.8 }),
+  Object.freeze({ x: 19.4, z: 19.4 }),
   Object.freeze({ x: 0, z: 0 }),
 ]);
 
 const DEFENSE = [
-  ['P', 0, 18.44], ['C', 0, -2.7], ['1B', 23, 23],
-  ['2B', 12, 35], ['3B', -23, 23], ['SS', -12, 35],
-  ['LF', -42, 59], ['CF', 0, 76], ['RF', 42, 59],
+  ['P', 0, 18.44], ['C', 0, -2.7], ['1B', -23, 23],
+  ['2B', -12, 35], ['3B', 23, 23], ['SS', 12, 35],
+  ['LF', 42, 59], ['CF', 0, 76], ['RF', -42, 59],
 ];
 const BASE_DISTANCE = Math.hypot(19.4, 19.4);
 const PITCH_SECONDS = 1.06;
+// Right throwing arm is local +X; the pitcher faces home at yaw PI.
+const PITCH_RELEASE_X = -0.4;
 export const FIELD_RADIUS = 98;
 export const WALL_HEIGHT = 3.6;
 const GRAVITY = 13.5;
@@ -80,7 +83,7 @@ export function createMatch(options = {}) {
       name: role === 'P' ? state.pitcherName : `${state.teams[state.pitchingTeam].name} ${i + 1}`,
     }));
     state.players.push({ id: 'batter', role: 'B', team: state.battingTeam,
-      x: -1.25, z: 0.1, angle: Math.PI / 2, action: 'idle', phase: 0, name: state.batterName });
+      x: 1.25, z: 0.1, angle: -Math.PI / 2, action: 'idle', phase: 0, name: state.batterName });
     syncRunnerPlayers();
     state.selectedFielderId = `${state.pitchingTeam}-P`;
   }
@@ -232,7 +235,7 @@ export function createMatch(options = {}) {
     state.pitchCount++;
     state.phase = 'pitch';
     state.phaseTime = 0;
-    state.ball = { x: 0.4, y: 1.95, z: 18.44 };
+    state.ball = { x: PITCH_RELEASE_X, y: 1.95, z: 18.44 };
     state.message = special ? 'Arcade pitch!' : `${type === 'changeup' ? 'Changeup' : type === 'curve' ? 'Curveball' : 'Fastball'} — here it comes!`;
     swing = null;
     aiPitchOutcome = null;
@@ -610,7 +613,7 @@ export function createMatch(options = {}) {
       pitch.progress = Math.min(1, pitch.progress + flightDt / pitch.duration);
       const t = pitch.progress;
       const bend = pitch.type === 'curve' ? Math.sin(t * Math.PI) * 0.85 : pitch.special ? Math.sin(t * Math.PI * 3) * 0.45 : 0;
-      state.ball = { x: 0.4 * (1 - t) + pitch.aimX * 0.65 * t + bend,
+      state.ball = { x: PITCH_RELEASE_X * (1 - t) + pitch.aimX * 0.65 * t + bend,
         y: 1.95 * (1 - t) + (0.95 + pitch.aimY * 0.75) * t + Math.sin(t * Math.PI) * 0.25,
         z: 18.44 * (1 - t) };
       if (pitcher) { pitcher.action = t < 0.7 ? 'pitch' : 'idle'; pitcher.phase = t; }

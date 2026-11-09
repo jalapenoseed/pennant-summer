@@ -5,14 +5,14 @@ import { createStadium } from './art3d/stadium.js';
 const DEFAULT_PLAYERS=[
   {id:'culp',role:'P',team:'home',x:0,z:18.44,angle:Math.PI},
   {id:'catcher',role:'C',team:'home',x:0,z:-1.8,angle:0},
-  {id:'first',role:'1B',team:'home',x:23,z:25,angle:-2.4},
-  {id:'second',role:'2B',team:'home',x:14,z:39,angle:Math.PI},
-  {id:'third',role:'3B',team:'home',x:-23,z:25,angle:2.4},
-  {id:'short',role:'SS',team:'home',x:-13,z:39,angle:Math.PI},
-  {id:'left',role:'LF',team:'home',x:-38,z:64,angle:Math.PI},
+  {id:'first',role:'1B',team:'home',x:-23,z:25,angle:2.4},
+  {id:'second',role:'2B',team:'home',x:-14,z:39,angle:Math.PI},
+  {id:'third',role:'3B',team:'home',x:23,z:25,angle:-2.4},
+  {id:'short',role:'SS',team:'home',x:13,z:39,angle:Math.PI},
+  {id:'left',role:'LF',team:'home',x:38,z:64,angle:Math.PI},
   {id:'center',role:'CF',team:'home',x:0,z:79,angle:Math.PI},
-  {id:'right',role:'RF',team:'home',x:38,z:64,angle:Math.PI},
-  {id:'batter',role:'B',team:'away',x:-1.2,z:.1,angle:Math.PI/2},
+  {id:'right',role:'RF',team:'home',x:-38,z:64,angle:Math.PI},
+  {id:'batter',role:'B',team:'away',x:1.25,z:.1,angle:-Math.PI/2},
 ];
 
 function mergeStaticMeshes(root,exclude=new Set()) {
@@ -53,15 +53,15 @@ function createBallTexture(){
 export function createScene(canvas) {
   if(!canvas)throw new TypeError('createScene requires a canvas');
   const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.75));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,window.innerWidth<900?1.25:1.5));
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
-  renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.16;
+  renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;
   const scene=new THREE.Scene();scene.background=new THREE.Color('#83bed5');scene.fog=new THREE.Fog('#9bc6d1',135,340);
   const camera=new THREE.PerspectiveCamera(49,1,.08,600);
-  const hemi=new THREE.HemisphereLight('#d5edfa','#8d794c',2.1);scene.add(hemi);
+  const hemi=new THREE.HemisphereLight('#d5edfa','#8d794c',1.15);scene.add(hemi);
   const sun=new THREE.DirectionalLight('#fff0ce',3.1);sun.position.set(-42,70,-30);sun.target.position.set(0,0,28);scene.add(sun,sun.target);
-  sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-70;sun.shadow.camera.right=70;sun.shadow.camera.top=100;sun.shadow.camera.bottom=-40;sun.shadow.camera.near=1;sun.shadow.camera.far=180;sun.shadow.normalBias=.045;sun.shadow.bias=-.00015;sun.shadow.radius=2;
-  const fill=new THREE.DirectionalLight('#b5dded',.65);fill.position.set(40,25,70);scene.add(fill);
+  sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-70;sun.shadow.camera.right=70;sun.shadow.camera.top=100;sun.shadow.camera.bottom=-40;sun.shadow.camera.near=1;sun.shadow.camera.far=180;sun.shadow.normalBias=.045;sun.shadow.bias=-.00015;sun.shadow.radius=2;
+  const fill=new THREE.DirectionalLight('#b5dded',.35);fill.position.set(40,25,70);scene.add(fill);
   const stadium=createStadium(scene);
   const flags=new Set();stadium.root.traverse(o=>{if(o.geometry?.type==='PlaneGeometry'&&o.geometry.parameters.width===3.2)flags.add(o);});
   mergeStaticMeshes(stadium.root,flags);
@@ -79,7 +79,7 @@ export function createScene(canvas) {
   let width=canvas.clientWidth||1280,height=canvas.clientHeight||720,time=0,cameraMode='plate',disposed=false;
   let lastState={},activePlayerCount=0;
   const targetPosition=new THREE.Vector3(),targetLook=new THREE.Vector3(),lookAt=new THREE.Vector3(0,1.2,23),projected=new THREE.Vector3();
-  camera.position.set(.9,2.7,-7.2);camera.lookAt(lookAt);
+  camera.position.set(-1.75,3.0,-7.0);camera.lookAt(lookAt);
   const aliases={pitching:'plate',pitch:'plate',batting:'plate',broadcast:'plate',plate:'plate',fielding:'field',field:'field',overview:'overview',park:'overview',orbit:'overview',hero:'plate'};
 
   function setCamera(name){cameraMode=aliases[name]||'plate';}
@@ -119,21 +119,21 @@ export function createScene(canvas) {
       const focus=selected?new THREE.Vector3(selected.x||0,0,selected.z||0):new THREE.Vector3(0,0,29);
       if(b){focus.x=(focus.x+(b.x||0))*.5;focus.z=(focus.z+(b.z||0))*.5;}
       focus.x=THREE.MathUtils.clamp(focus.x,-30,30);focus.z=THREE.MathUtils.clamp(focus.z,20,57);
-      targetPosition.set(focus.x*.28,47,focus.z-63);targetLook.set(focus.x*.6,0,focus.z+3);
-      camera.fov=54;
+      targetPosition.set(focus.x*.28,42,Math.max(-9,focus.z-43));targetLook.set(focus.x*.6,0,focus.z+3);
+      camera.fov=64;
     } else if(cameraMode==='overview') {
       const drift=Math.sin(time*.05)*5;targetPosition.set(79+drift,49,-33);targetLook.set(0,3,44);camera.fov=52;
     } else {
       // A low three-quarter plate view retains the batter's complete silhouette,
       // release point and urban outfield. No television UI is baked into the scene.
-      targetPosition.set(1.25,2.65,-7.8);targetLook.set(0,1.30,25);camera.fov=49;
+      targetPosition.set(-1.75,3.0,-7.0);targetLook.set(0,1.25,20);camera.fov=40;
     }
     const ease=1-Math.exp(-dt*6.5);camera.position.lerp(targetPosition,ease);lookAt.lerp(targetLook,ease);camera.lookAt(lookAt);camera.updateProjectionMatrix();
     stadium.update(state,time);
     renderer.render(scene,camera);
   }
   function projectPoint(point){projected.set(point.x||0,point.y||0,point.z||0);projected.project(camera);return{x:(projected.x*.5+.5)*width,y:(-.5*projected.y+.5)*height,visible:projected.z>-1&&projected.z<1&&Math.abs(projected.x)<1&&Math.abs(projected.y)<1};}
-  function getStats(){const i=renderer.info;return{renderer:'Three.js',revision:THREE.REVISION,drawCalls:i.render.calls,triangles:i.render.triangles,geometries:i.memory.geometries,textures:i.memory.textures,players:activePlayerCount,crowd:stadium.crowdCount,camera:cameraMode,width,height,pixelRatio:renderer.getPixelRatio()};}
+  function getStats(){const i=renderer.info;return{renderer:'Three.js',revision:THREE.REVISION,drawCalls:i.render.calls,triangles:i.render.triangles,geometries:i.memory.geometries,textures:i.memory.textures,players:activePlayerCount,allocatedPlayers:players.size,crowd:stadium.crowdCount,camera:cameraMode,width,height,pixelRatio:renderer.getPixelRatio(),shadowMapSize:sun.shadow.mapSize.x};}
   function dispose(){if(disposed)return;disposed=true;for(const model of players.values())model.dispose();const geometries=new Set(),mats=new Set(),textures=new Set();scene.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.material)for(const m of Array.isArray(o.material)?o.material:[o.material])mats.add(m);});for(const kit of Object.values(materials)){if(Array.isArray(kit))for(const m of kit)mats.add(m);else if(kit?.isMaterial)mats.add(kit);else for(const m of Object.values(kit))if(m?.isMaterial)mats.add(m);}for(const m of mats)for(const value of Object.values(m))if(value?.isTexture)textures.add(value);for(const g of geometries)g.dispose();for(const m of mats)m.dispose();for(const t of textures)t.dispose();renderer.dispose();players.clear();}
   resize(width,height);
   return{update,resize,setCamera,projectPoint,getStats,dispose};

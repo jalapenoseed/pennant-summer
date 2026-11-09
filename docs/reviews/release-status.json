@@ -2,12 +2,13 @@
   "version": "0.3.0-dev",
   "stage": "3d-baseball-foundation",
   "visual": "pending",
-  "browser": "blocked",
+  "browser": "pending",
   "gameplay": "passed",
   "sourceFingerprint": null,
   "releaseApproved": false,
   "notes": [
-    "19 Node tests pass; browser and visual approval pending.",
-    "Full baseball milestone remains incomplete; see README for simplifications."
+    "All19 Node tests pass. Prior visual pass failed; revised source requires fresh visual review.",
+    "Browser runs failed or were cancelled; bounded review harness now preserves evidence.",
+    "Full milestone remains incomplete: see README and round001 review."
   ]
 }
