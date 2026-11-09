@@ -78,7 +78,7 @@ export function createStadium(scene) {
       const bench=box(decks,greenDark,length-.4,.10,.30,mx-nx*(offset+.07),y+.35,mz-nz*(offset+.07));bench.rotation.y=angle;
       const count=Math.floor(length/.9);
       for(let i=0;i<count;i++) {
-        if(i%18===0||random()<.06)continue;
+        if(i%18===0||random()<.27)continue;
         const p=(i+.5)/count,px=a[0]+dx*p-nx*offset,pz=a[1]+dz*p-nz*offset;
         people.push({x:px,y:y+.67,z:pz,angle:yaw,color:Math.floor(random()*9),skin:Math.floor(random()*4)});
       }
@@ -117,11 +117,11 @@ export function createStadium(scene) {
   stand([8,106],[30,100],false,9,3.3);
 
   const crowdRoot=new THREE.Group();root.add(crowdRoot);crowdRoot.name='Seated crowd';
-  const bodyG=new THREE.SphereGeometry(1,7,5),headG=new THREE.SphereGeometry(1,7,5);
+  const bodyG=new THREE.SphereGeometry(1,5,3),headG=new THREE.IcosahedronGeometry(1,0);
   const bodies=new THREE.InstancedMesh(bodyG,material('#ffffff'),people.length);
   const heads=new THREE.InstancedMesh(headG,material('#ffffff'),people.length);
-  const laps=new THREE.InstancedMesh(bodyG,material('#ffffff'),people.length);
-  const caps=new THREE.InstancedMesh(new THREE.SphereGeometry(1,7,5,0,Math.PI*2,0,Math.PI*.52),material('#ffffff'),people.length);
+  const laps=new THREE.InstancedMesh(new THREE.BoxGeometry(1.6,1.6,1.6),material('#ffffff'),people.length);
+  const caps=new THREE.InstancedMesh(new THREE.ConeGeometry(1,1,5),material('#ffffff'),people.length);
   bodies.castShadow=false;heads.castShadow=false;laps.castShadow=false;caps.castShadow=false;
   const crowdColors=['#e9d9b2','#ba4940','#8fb5b9','#d0ab65','#6c8a75','#ede7cf','#456474','#db9062','#a0a7a3'];
   const skinColors=['#dba377','#b98059','#8f5a3d','#edbe8e'];const dummy=new THREE.Object3D();

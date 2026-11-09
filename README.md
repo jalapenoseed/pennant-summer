@@ -10,7 +10,7 @@ This is not the complete first-playable milestone. Substitutions, steals, bunts,
 
 Node 22+; no npm packages required. `npm run dev` serves http://localhost:5173. `npm test` runs rules and deterministic simulation regression tests. `npm run package:itch` checks assets, builds `dist/` and produces `releases/pennant-summer-html5.zip` (Python 3 required for ZIP packaging; on Windows use `$env:PYTHON='python'` if needed).
 
-Arrows aim or move the selected fielder; Space pitches/swings or throws to first. Q switches fielder; 1–4 throw to bases; R advances runners and F retreats. Shift adds power to a keyboard swing; X special in Arcade; P pause; Enter starts/replays. Mobile: Play button, direction pad, Pitch/Swing and Special buttons. A historical match has no special button. Tap the title button to change ruleset.
+Arrows aim or move the selected fielder; Space pitches/swings or throws to first. Q switches fielder; 1–4 throw to bases; R advances runners and F retreats. Z cycles fastball/curve/changeup; V or Shift adds power to a keyboard swing; X special in Arcade; P pause; Enter starts/replays. Mobile: Play button, direction pad, Pitch/Swing and Special buttons. A historical match has no special button. Tap the title button to change ruleset.
 
 ## Development and art
 

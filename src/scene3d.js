@@ -92,12 +92,14 @@ export function createScene(canvas) {
       const id=String(p.id??`${p.team}-${p.role}`);seen.add(id);
       let model=players.get(id);
       if(!model||model.team!==(p.team==='away'?'away':'home')||model.role!==p.role){
-        if(model)playerRoot.remove(model.group);
+        if(model)model.dispose();
         model=createPlayer({...p,id},materials);players.set(id,model);playerRoot.add(model.group);
       }
-      model.group.visible=!p.hidden;model.update(p,time,dt);
+      model.group.visible=!p.hidden;
+      const presentation=p.role==='B'?{...p,contactTarget:{x:(state.pitch?.aimX||0)*.65,y:.95+(state.pitch?.aimY||0)*.75,z:.3}}:p;
+      model.update(presentation,time,dt);
     }
-    for(const [id,model] of players)if(!seen.has(id))model.group.visible=false;
+    for(const [id,model] of players)if(!seen.has(id)){model.dispose();players.delete(id);}
     const b=state.ball;
     ball.visible=!!b;ballShadow.visible=!!b;
     if(b){
@@ -132,7 +134,7 @@ export function createScene(canvas) {
   }
   function projectPoint(point){projected.set(point.x||0,point.y||0,point.z||0);projected.project(camera);return{x:(projected.x*.5+.5)*width,y:(-.5*projected.y+.5)*height,visible:projected.z>-1&&projected.z<1&&Math.abs(projected.x)<1&&Math.abs(projected.y)<1};}
   function getStats(){const i=renderer.info;return{renderer:'Three.js',revision:THREE.REVISION,drawCalls:i.render.calls,triangles:i.render.triangles,geometries:i.memory.geometries,textures:i.memory.textures,players:activePlayerCount,crowd:stadium.crowdCount,camera:cameraMode,width,height,pixelRatio:renderer.getPixelRatio()};}
-  function dispose(){if(disposed)return;disposed=true;const geometries=new Set(),mats=new Set(),textures=new Set();scene.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.material)for(const m of Array.isArray(o.material)?o.material:[o.material])mats.add(m);});for(const m of mats)for(const value of Object.values(m))if(value?.isTexture)textures.add(value);for(const g of geometries)g.dispose();for(const m of mats)m.dispose();for(const t of textures)t.dispose();renderer.dispose();players.clear();}
+  function dispose(){if(disposed)return;disposed=true;for(const model of players.values())model.dispose();const geometries=new Set(),mats=new Set(),textures=new Set();scene.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.material)for(const m of Array.isArray(o.material)?o.material:[o.material])mats.add(m);});for(const kit of Object.values(materials)){if(Array.isArray(kit))for(const m of kit)mats.add(m);else if(kit?.isMaterial)mats.add(kit);else for(const m of Object.values(kit))if(m?.isMaterial)mats.add(m);}for(const m of mats)for(const value of Object.values(m))if(value?.isTexture)textures.add(value);for(const g of geometries)g.dispose();for(const m of mats)m.dispose();for(const t of textures)t.dispose();renderer.dispose();players.clear();}
   resize(width,height);
   return{update,resize,setCamera,projectPoint,getStats,dispose};
 }

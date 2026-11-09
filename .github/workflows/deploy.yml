@@ -11,6 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
+    if: github.event_name != 'pull_request' || !startsWith(github.head_ref, 'work/')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -40,6 +41,7 @@ jobs:
           path: test-results/browser-qa
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: pennant-summer-html5
           path: releases/pennant-summer-html5.zip

@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 
 const outputDir = resolve(process.env.QA_OUTPUT_DIR || 'test-results/browser-qa');
-const logProofNames = new Set(['desktop-title', 'desktop-houston-batting', 'desktop-fielding', 'mobile-landscape-historical-play']);
+const logProofNames = new Set(['desktop-title', 'desktop-houston-batting', 'desktop-fielding', 'mobile-landscape-historical-play', 'desktop-failure', 'mobile-landscape-failure']);
 const baseURL = new URL(process.env.QA_BASE_URL || 'http://127.0.0.1:5173/');
 baseURL.searchParams.set('qa', '1');
 const report = {
@@ -26,6 +26,10 @@ for (const name of ['index.html', ...(await readdir('src', { recursive: true }))
 let browser;
 function check(name, pass, detail) {
   report.checks.push({ name, pass: Boolean(pass), ...(detail === undefined ? {} : { detail }) });
+}
+function deadline(promise, ms, label) {
+  let timer;
+  return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(label + ' exceeded ' + ms + 'ms')), ms); })]).finally(() => clearTimeout(timer));
 }
 async function save() {
   report.completedAt = new Date().toISOString();
@@ -49,17 +53,20 @@ async function playwright() {
 }
 async function snap(page, record, name) {
   const path = resolve(outputDir, name + '.png');
-  await page.screenshot({ path, fullPage: true });
+  const started = performance.now();
+  await page.screenshot({ path, fullPage: true, timeout: 60000 });
   const file = await stat(path);
-  const renderer = await page.evaluate(() => window.__pennant?.scene?.getStats?.() || null);
-  const evidence = { name, path, bytes: file.size, renderer };
+  let renderer;
+  try { renderer = await deadline(page.evaluate(() => window.__pennant?.scene?.getStats?.() || null), 10000, 'Renderer statistics'); }
+  catch (err) { renderer = { error: err.message }; }
+  const evidence = { name, path, bytes: file.size, renderer, captureMs: Math.round(performance.now() - started) };
   record.screenshots.push(evidence);
   check(name + ' screenshot written', file.size > 1000, file.size);
   if (process.env.QA_LOG_PREVIEW === '1' && logProofNames.has(name)) {
     // This opt-in is only for our authored game UI on the private review CI run.
     // Keep the ordinary PNG and a JPEG copy as artifacts, and hash every log proof.
     const jpegPath = resolve(outputDir, name + '.jpg');
-    const jpeg = await page.screenshot({ path: jpegPath, type: 'jpeg', quality: 68, fullPage: true });
+    const jpeg = await page.screenshot({ path: jpegPath, type: 'jpeg', quality: 68, fullPage: true, timeout: 60000 });
     const encoded = jpeg.toString('base64');
     const chunks = encoded.match(/.{1,46000}/g) || [];
     const sha256 = createHash('sha256').update(jpeg).digest('hex');
@@ -70,7 +77,7 @@ async function snap(page, record, name) {
   }
 }
 async function state(page) {
-  return page.evaluate(() => {
+  return deadline(page.evaluate(() => {
     const qa = window.__pennant;
     const s = qa?.match?.state || qa?.match;
     return JSON.parse(JSON.stringify({
@@ -81,10 +88,10 @@ async function state(page) {
       playerTeam: s?.playerTeam, isPlayerBatting: s?.isPlayerBatting,
       aim: qa?.aim, paused: qa?.paused,
     }));
-  });
+  }), 15000, 'Game state read');
 }
 async function testViewport(spec) {
-  const record = { name: spec.name, viewport: spec.options.viewport, screenshots: [], pageErrors: [], consoleErrors: [], requestFailures: [], httpErrors: [], evidence: [] };
+  const record = { name: spec.name, viewport: spec.options.viewport, timings: {}, screenshots: [], pageErrors: [], consoleErrors: [], requestFailures: [], httpErrors: [], evidence: [] };
   report.contexts.push(record);
   const context = await browser.newContext(spec.options);
   const page = await context.newPage();
@@ -93,8 +100,16 @@ async function testViewport(spec) {
   page.on('requestfailed', req => record.requestFailures.push({ url: req.url(), error: req.failure()?.errorText }));
   page.on('response', response => { if (response.status() >= 400 && !response.url().endsWith('/favicon.ico')) record.httpErrors.push({ url: response.url(), status: response.status() }); });
   try {
+    const started = performance.now();
     await page.goto(baseURL.href, { waitUntil: 'networkidle', timeout: 20000 });
-    await page.waitForFunction(() => Boolean(window.__pennant), undefined, { timeout: 10000 });
+    record.timings.navigationMs = Math.round(performance.now() - started);
+    const hookStarted = performance.now();
+    try {
+      await page.waitForFunction(() => Boolean(window.__pennant), undefined, { timeout: 30000, polling: 100 });
+    } finally {
+      record.timings.qaHookWaitMs = Math.round(performance.now() - hookStarted);
+      record.timings.startupMs = Math.round(performance.now() - started);
+    }
     const canvas = await page.locator('#game').evaluate(el => ({ width: el.width, height: el.height, webgl2: Boolean(el.getContext('webgl2')), bounds: el.getBoundingClientRect().toJSON() }));
     const renderer = await page.evaluate(() => window.__pennant?.scene?.getStats?.() || null);
     check(spec.name + ' WebGL2 canvas initialized', canvas.webgl2 && canvas.width > 0 && canvas.height > 0 && renderer?.drawCalls > 0, { canvas, renderer });
@@ -109,8 +124,20 @@ async function testViewport(spec) {
     check(spec.name + ' Culp team begins pitching', before.playerTeam === 'home' && before.isPlayerBatting === false && before.phase === 'ready', before);
     check(spec.name + ' historical special button hidden', await page.locator('#special').isHidden());
     // Real keyboard input must move the aim while at the mound.
-    // Clear menu button focus without an accidental canvas pitch/swing.
-    await page.evaluate(() => document.activeElement?.blur());
+    // A camera dropdown must release focus so it cannot swallow baseball keys.
+    await page.locator('#camera').focus();
+    await page.locator('#camera').selectOption('batting');
+    check(spec.name + ' camera change releases keyboard focus', await page.evaluate(() => document.activeElement?.id !== 'camera'));
+    await page.locator('#camera').selectOption('auto');
+    if (spec.options.isMobile) {
+      const selector = page.locator('#pitch-select');
+      check(spec.name + ' touch pitch selector visible', await selector.isVisible());
+      await selector.tap();
+    } else {
+      await page.keyboard.press('z');
+    }
+    await page.waitForFunction(() => document.querySelector('#pitch-select')?.textContent === 'CURVE', undefined, { timeout: 5000, polling: 100 });
+    check(spec.name + ' pitch selection updates control label', (await page.locator('#pitch-select').textContent()) === 'CURVE');
     if (!spec.options.isMobile) {
       const aimBefore = (await state(page)).aim;
       await page.keyboard.down('ArrowRight');
@@ -142,6 +169,7 @@ async function testViewport(spec) {
     const after = await state(page);
     record.evidence.push({ event: 'after-user-pitch-input', state: after });
     check(spec.name + ' input launches a pitch', before.phase === 'ready' && after.phase === 'pitch' && after.pitchCount === before.pitchCount + 1 && Boolean(after.pitch), { before, after });
+    check(spec.name + ' selected curve reaches the simulation', after.pitch?.type === 'curve', after.pitch);
     check(spec.name + ' historical pitch has no special', after.pitch?.special === false && after.pitcherEnergy === before.pitcherEnergy, after);
     await snap(page, record, spec.name + '-historical-play');
     const pause = page.locator('#pause');
@@ -199,7 +227,8 @@ async function testViewport(spec) {
     check(spec.name + ' no horizontal overflow', layout.documentWidth <= layout.viewport && layout.bodyWidth <= layout.viewport, layout);
   } catch (err) {
     check(spec.name + ' smoke flow completes', false, err.message);
-    try { await snap(page, record, spec.name + '-failure'); } catch {}
+    try { await snap(page, record, spec.name + '-failure'); }
+    catch (captureError) { record.evidence.push({ event: 'failure-capture-unavailable', error: captureError.message }); }
   } finally {
     check(spec.name + ' no page exceptions', record.pageErrors.length === 0, record.pageErrors);
     check(spec.name + ' no console errors', record.consoleErrors.length === 0, record.consoleErrors);

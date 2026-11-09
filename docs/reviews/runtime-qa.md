@@ -1,6 +1,14 @@
 # Runtime QA — 3D implementation pass
 
-Updated 2026-11-09. **Browser validation is blocked on this execution host; this is not a release approval.**
+Updated 2026-11-09. **The first CI browser smoke run failed during startup. This is not a release approval.** The local execution host remains blocked as described below.
+
+## First CI result and returned fix
+
+The private review-branch CI run for remote commit `e1b45f0` launched Chrome **151.0.7922.34** successfully. Its report is retained at `test-results/ci-round2/report.json`. Both desktop and mobile timed out waiting for the explicit QA hook after 10 seconds. No uncaught JavaScript, console, or resource failures were recorded during that limited observation window; this does not establish successful interaction.
+
+The desktop failure capture subsequently recorded a running Three.js scene: **808 draw calls, 1,741,556 triangles, 207 geometries, 13 textures, 10 players, and 5,747 crowd members** at 1440×900. A 1,229,228-byte PNG artifact was written. No mobile screenshot was obtained in that run. This establishes that the scene initialized by failure capture time; the startup timeout is consistent with heavy rendering, but does not by itself prove its cause.
+
+The next QA revision uses a bounded 30-second hook wait with 100ms polling, records navigation/hook/startup durations, gives each screenshot an explicit 60-second maximum, and records capture duration/failure. Failure captures are now included in opt-in JPEG proof logging. JavaScript and console error gates remain unchanged. Rendering performance corrections are being handled by the renderer owner before rerunning.
 
 ## Dependency readiness
 
@@ -53,7 +61,7 @@ Use a supported browser file-navigation path to `preview.html?qa=1`, or set `QA_
 
 The shared browser's file-navigation attempt was also blocked by its protocol policy. It is not treated as a pass and no workaround of that policy is attempted. The lead is preparing a private GitHub Actions run on an ordinary permitted Playwright host instead.
 
-For that authored-game CI review, `QA_LOG_PREVIEW=1` optionally writes four JPEG evidence images into clearly marked, SHA-256-identified base64 log chunks of at most 46,000 characters each. The normal PNG and JPEG files remain artifacts. The selected proofs are desktop title, desktop batting, desktop fielding, and mobile landscape gameplay. `QA_LOG_REPORT=1` emits the JSON report between explicit begin/end markers. Default output remains compact. No screenshots have yet been obtained merely by implementing these paths.
+For that authored-game CI review, `QA_LOG_PREVIEW=1` optionally writes four normal JPEG evidence images plus failure captures when needed into clearly marked, SHA-256-identified base64 log chunks of at most 46,000 characters each. The normal PNG and JPEG files remain artifacts. The selected normal proofs are desktop title, desktop batting, desktop fielding, and mobile landscape gameplay. `QA_LOG_REPORT=1` emits the JSON report between explicit begin/end markers. Default output remains compact. Implementing these paths does not itself constitute screenshot review.
 
 ## Pending independent review
 
