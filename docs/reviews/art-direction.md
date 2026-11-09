@@ -4,9 +4,9 @@ Review owner: Art direction agent. Scope: visual quality, readability and corres
 
 ## Current disposition
 
-**Round 3: FAIL for the visual milestone; genuine 3D engineering progress.** Four actual CI captures have now been inspected. The scene has real perspective, lit geometry, an assembled stadium and a coherent basic palette. It still presents jointed toy-like principal players, broad flat field surfaces and an elevated camera obstructed by foreground roof geometry. These are conspicuous differences from the selected concept, not minor polish.
+**Round 5 handoff: visual milestone NOT APPROVED.** The latest actual captures confirm improved field surfaces and a repaired horizontal ruleset badge. The browser smoke flow timed out and returned only a desktop title view and a mobile image that may be mid-camera transition. These are insufficient to retest the principal-character silhouette, settled hero composition, corrected live-fielding camera or contact animation. Round 3's critical failures remain open until the corresponding updated runtime views are reviewed.
 
-The concept board remains the target, not a screenshot of achieved geometry. A successful renderer, passing simulation tests or a functioning camera cannot by itself pass this gate. This build is an engineering blockout with an emerging art direction; it does not yet resolve the user's rejection of crude graphics. Live fielding, contact animation and the Arcade/Historical visual comparison remain unverified.
+The concept board remains the target, not a screenshot of achieved geometry. A successful renderer, passing simulation tests or a functioning camera cannot by itself pass this gate. This build is an engineering prototype with an emerging art direction; it does not yet resolve the user's rejection of crude graphics. Live fielding, contact animation and the Arcade/Historical visual comparison remain unverified. The final handoff below separates visible improvements from source changes that lack adequate visual evidence.
 
 ## What makes the target work
 
@@ -74,6 +74,7 @@ Do not substitute generated concept imagery for runtime assets or report art gen
 |---|---|---|---|
 | Direction baseline | GDD v0.1 sections 7/11 and selected concept board | Target accepted; actual 3D render unreviewed | Renderer owner supplies actual desktop/mobile gameplay captures and a motion sequence. |
 | CI round 3 | Actual JPEGs from app commit `52e919e`; parent reports current `bfa6870` has the same game source. Desktop title, Houston batting, diamond camera, and mobile Historical play inspected. | **FAIL — visual milestone.** Real 3D assembly established; character silhouette, field materials and elevated camera need another production round. | Address the critical/major findings below, then capture the same views plus a real live-fielding play and contact sequence. |
+| CI round 5 / final session handoff | `88544b23180831643cff55d88d72d0f7ad75eceb`; actual desktop/mobile failure captures plus `proofs.json` and `report.json`. | **NOT APPROVED — incomplete retest.** Field texture/apron improvements and ruleset containment confirmed. Smoke flow failed timing limits; required character/camera/motion evidence absent. | Resume from the exact remaining evidence list below. No additional implementation round requested in this session. |
 
 ## CI round 3 — observed findings
 
@@ -99,4 +100,33 @@ Evidence directory: `test-results/ci-round3/`. Desktop captures are 1440×900 pi
 4. Repair the overflowing ruleset label, then provide desktop/mobile retests and a contact motion sequence.
 
 The title typography, basic broadcast palette, actual 3D depth, original park signage and clock are worth retaining. Their presence is progress, not a substitute for the blocked visual criteria above. The next review must judge the new rendered output, not a count of meshes, triangles or authored features.
+
+## CI round 5 — final session handoff
+
+Source commit: `88544b23180831643cff55d88d72d0f7ad75eceb`.
+
+Source fingerprint: `5503a3a92074b2e1fc75f4baeb4e410a4f57cd5371fade99b35f9afad3b78fa3`.
+
+Inspected evidence: `test-results/ci-round5/desktop-failure.jpg`, `mobile-landscape-failure.jpg`, `proofs.json` and `report.json`. Desktop image is a title/overview view. The mobile image was taken after the Play click timed out; its camera may be transitioning. It must not be treated as settled batting/pitching composition. In particular, the cropped foreground batter in this image is **not sufficient evidence of a settled-camera defect**.
+
+| Item | Latest visible result | Handoff status |
+|---|---|---|
+| Field surfaces | Grass now has broad checker/mowing value variation and surface texture; clay has visible texture and a rounded apron. This directly improves the earlier flat-color field. | **Partial improvement verified.** Keep the UV/material fix. At settled gameplay distance, check whether the checker contrast competes with the ball; the target uses calmer variation. No ball-tracking sequence was returned. |
+| Ruleset badge | `HISTORICAL` is horizontal, contained inside the mobile scoreboard and clearly readable. | **Specific captured defect fixed.** This passes the previously overflowing Historical-label case at this viewport. Arcade text and safe-area cases still need evidence. |
+| Lighting and park | Depth, original signage, green decks, brick skyline and crowd remain present; the new field treatment makes the park more coherent. | **Partial.** The title overview is useful, but it cannot certify hero-camera park composition or live-play visibility. |
+| Principal-player construction | Renderer reports continuous jersey/sleeve treatment, covered joints and revised poses. Latest captures show actors too distant or partially cropped to assess that change against the selected concept. | **Retest required.** Do not claim either that the old shoulder defect necessarily persists unchanged or that it is solved. Board-level adult character quality remains unapproved. |
+| Fielding roof obstruction | Renderer reports a camera position inside the roof envelope. No updated live-fielding frame was returned. The roof visible in the title overview is not itself a defect. | **Retest required.** Round 3's obstructed gameplay-camera case remains open. |
+| Contact / release / motion | No usable motion sequence, contact frame series or automatic camera transition evidence was returned. | **Unverified.** Source math and pose probes remain supporting checks only. |
+| Mobile play controls | Visible buttons and score state are legible in the failure capture; the smoke flow did not complete. | **Partial visual evidence only.** Do not certify play, settled layout, safe areas or successful touch actions from this frame. |
+| Runtime validation | `report.json` records desktop screenshot timeout and mobile Play-click timeout. It also records no page exceptions, console errors or failed application requests in those contexts. Captured renderer statistics are 206–209 draw calls and roughly 464,000 triangles. | **Failed validation run.** The counts describe the captured scene, not achieved frame rate or mobile performance. Most interaction checks are listed `notRun`; no functional pass can be inferred. |
+
+### Exact remaining review evidence
+
+1. A stable latest-build desktop plate view and stable 844×390 CSS mobile plate view, captured after an explicit camera-settled condition. Include a close three-quarter player view to assess cloth continuity, adult proportions, equipment and facial treatment.
+2. A genuine batted-ball event using the automatic fielding camera, with the ball/ground marker, selected defender and relevant base/runner decision visible. This must retest the foreground-roof failure.
+3. Release/contact/follow-through frames or short motion capture from the actual running game, including the automatic plate-to-field transition.
+4. Historical versus Arcade action comparison, reduced-motion behavior and a mobile safe-area layout case.
+5. A browser smoke run that completes its expected checks. Performance review must separately establish measured frame timing on the intended environment; triangle/draw-call totals do not establish it.
+
+The next owner should start with reliable capture/interaction timing so the visual review can inspect the corrected implementation. Then resolve the remaining principal-character and live-camera gaps against the board. No art milestone, playable milestone or publication readiness is approved by this handoff.
 
