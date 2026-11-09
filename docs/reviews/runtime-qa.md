@@ -1,98 +1,104 @@
-# Runtime QA — reviewed evidence and round 2 diagnostics
+# Runtime QA — round 6 evidence and diagnosis
 
-Updated 2026-11-09. **Browser smoke: failed. Release approval: withheld.** Real 3D frames were captured and source identity was verified, but desktop and mobile interaction flows did not complete. Node simulation checks are separate evidence.
+Updated 2026-11-09. **Normal interactive smoke remains failed. Controlled-frame visual collection completed. Release approval remains withheld.** The controlled result establishes useful rendered and input evidence under an explicit test clock; it does not replace the normal scheduling gate.
 
-## Round 2 controlled-frame diagnostic
+## Verified source and evidence
 
-Implemented `scripts/browser-qa-visual.mjs`; syntax checked, but **not yet executed in a browser**. The previously failed interactive smoke remains unchanged and authoritative for its own source snapshot. This diagnostic must never replace that gate.
-
-Before the app loads, the diagnostic queues its actual `requestAnimationFrame` callbacks instead of scheduling them autonomously. It then invokes those callbacks with explicit 1–40ms timestamps. It uses real Playwright mouse clicks on menu buttons and real keyboard input to aim and swing; it does not fabricate simulation state or replace the renderer. The seeded input sequence was separately exercised against the Node simulation and produces actual contact and a live ground ball; that fixture check is not browser evidence.
-
-Planned proofs are desktop title, settled plate, static fielding composition, pre-contact swing, first live frame after contact, genuine batted-ball play using the automatic fielding camera, and a settled mobile plate view. The pre-contact image is explicitly labeled. The current engine hides the batter immediately at the pitch-to-live transition, so the diagnostic does not claim to capture a continuous follow-through pose that the simulation does not provide.
-
-The output is `test-results/browser-visual/diagnostic-report.json`, with `kind: controlled-frame-visual` and `interactiveSmoke.status: not-run`. Successful visual collection uses status `completed`, not an interactive `passed`. Each JPEG is captured once, hashed, saved, and optionally logged through the same `PENNANT_QA_JPEG_*` chunk contract. Source file hashes and the release fingerprint bind the evidence to the exact implementation.
-
-```bash
-QA_LOG_PREVIEW=1 QA_LOG_REPORT=1 node scripts/browser-qa-visual.mjs
-```
-
-The script has a 210-second whole-suite watchdog, bounded startup/input/frame/capture operations, and bounded cleanup. It reports each actual callback's synchronous wall time, host round-trip time, the renderer's own call timings, optional app callback timing, CDP Task/Script/Layout/RecalcStyle CPU-counter deltas, long tasks, and GPU renderer metadata when available. These diagnostics exclude asynchronous GPU completion and do not measure autonomous FPS or physical-phone performance.
-
-The next evidence comparison is specific: if quiet controlled frames and real menu input complete quickly while the same source's autonomous smoke stalls, that supports investigating scheduling/render contention. If quiet captures still stall, investigate the browser/driver/readback path. Neither result alone establishes a cause. The current DOM write caching, immediate camera cuts, and unchanged-frame render savings are source changes under test; no performance improvement is certified before measurements. No longer timeouts or local sandbox/browser-policy workarounds were introduced.
-
-## Exact reviewed build
-
-| Evidence | Identity |
+| Item | Identity / result |
 | --- | --- |
-| GitHub source commit | `88544b23180831643cff55d88d72d0f7ad75eceb` |
-| CI run / job | `42577124953` / `129027241605` |
-| Source fingerprint | `5503a3a92074b2e1fc75f4baeb4e410a4f57cd5371fade99b35f9afad3b78fa3` |
+| Source commit | `1dc089a92e9e040ed64f6371f6ebc6fa00896b3c` |
+| CI run / job | `42580009906` / `129036244112` |
+| Source fingerprint | `d2949ede07d1e7d12b4b4d866e471d69d6415d1327325ad52774baccc76f4d4c` |
 | Browser | Chrome `151.0.7922.34` |
-| Final report | `test-results/ci-round5/report.json` |
-| Proof manifest | `test-results/ci-round5/proofs.json` |
+| Reported graphics backend | ANGLE / Vulkan / SwiftShader Device (Subzero), driver 5.0.0 |
+| Node simulation suite | **23 tests passed** in this CI round; separate from browser evidence |
+| Normal smoke | **Failed:** 11 recorded checks, 2 failures, 46 required checks not run |
+| Controlled visual diagnostic | **Completed:** 19 checks passed, no reported errors, all 7 requested proofs captured |
 
-Independent verification matched **all 10 source-file SHA-256 hashes** in the CI report against the frozen local implementation. Recomputing the release fingerprint from sorted source paths and bytes matched the manifest. Both retrieved JPEGs matched the report and proof manifest in SHA-256 and byte length.
+Runtime QA independently compared both reports' **10 source-file SHA-256 hashes** with the frozen local implementation and with each other. All match. Recomputing the release fingerprint from sorted source paths and bytes produced the value above. All **9 decoded JPEGs**, totaling **1,151,541 bytes**, match both their report entries and `proofs.json` in hash and byte length.
 
-| Proof | Bytes | SHA-256 |
-| --- | ---: | --- |
-| `desktop-failure.jpg` | 133,783 | `413c30a4232fa9af096448929845a090237d69230aeac650e36f61cabb2958b0` |
-| `mobile-landscape-failure.jpg` | 116,606 | `6346fc2209087a021c18c2484cbb46177201c2ba2845d59d7c68933ef68835e8` |
+Evidence is retained in `test-results/ci-round6/`:
 
-These are failure captures from the actual running game, not concept art. The mobile frame visibly contains the corrected horizontal Historical badge and textured field. Art acceptance remains an independent decision; these frames do not establish responsive controls or a finished match.
+- `report.json`: normal interactive smoke, including exact failures and `notRun` lists.
+- `diagnostic-report.json`: controlled-frame method, actual frame states, timing samples, graphics metadata, and explicit `interactiveSmoke.status: not-run`.
+- `proofs.json`: the nine proof hashes and byte counts.
+- Two normal failure captures and seven `controlled-*` JPEGs: desktop title, settled plate, static fielding composition, pre-contact swing, first live frame after contact, genuine live-ball automatic camera, and mobile settled plate.
 
-## Final browser result
+The Node suite's 23 passes are not a browser pass. Likewise, successful capture or absence of console errors does not certify responsive normal gameplay, complete innings, final art acceptance, or physical mobile performance.
 
-The run completed in **69.7 seconds** with **11 recorded checks: 9 passed, 2 failed**. The nine passes consist of two saved failure captures, six limited error/resource checks, and the mobile renderer/canvas initialization check. **46 required checks did not run; both smoke flows remain incomplete.** Missing checks force failure.
+## Normal scheduling: failure reproduced
 
-| Viewport | Startup to QA hook | Exact flow failure | Failure capture |
+The normal smoke finished in **89.8 seconds** and reproduced the earlier two failure classes. Both flows remained incomplete.
+
+| Viewport | Startup to QA hook | Exact failure | Subsequent failure capture, including stats read |
 | --- | ---: | --- | ---: |
-| Desktop, 1440×900 | 6.639 s | Selected title screenshot exceeded its 15-second timeout after fonts loaded. | 14.384 s including statistics read |
-| Mobile landscape, 844×390 | 6.434 s | `#play` click exceeded its 10-second timeout after the element was visible, enabled, stable, and the click action began. | 8.702 s including statistics read |
+| Desktop 1440×900 | 13.662 s | Title screenshot exceeded 15 seconds after fonts loaded. | 16.616 s |
+| Mobile landscape 844×390 | 9.030 s | `#play` locator click exceeded 10 seconds after the element resolved, passed visibility/enabled/stability checks, and scrolled into view. | 14.608 s |
 
-The mobile failure frame shows the gameplay interface, so the click may have been delivered despite the automation timeout. That observation does **not** verify reliable click completion or subsequent gameplay. No uncaught JavaScript exceptions, console errors, failed requests, or HTTP failures were recorded during these limited flows. Those clean logs do not convert missing interaction checks into passes.
+No uncaught JavaScript exceptions, console errors, failed requests, or HTTP failures were recorded in either limited flow. The 46 unexecuted checks include normal keyboard/touch aim and projected direction, camera focus release, selected-pitch launch, Historical/Arcade behavior, pause/resume, sound, team selection, layout and intended normal proof views. They remain unexecuted, not passed.
 
-Unexecuted checks include title-to-game completion; keyboard/touch aim; screen-right aim projection; camera focus release; pitch selection and actual pitch launch; Historical special suppression; Arcade special spending; pause/resume; sound controls; Houston selection; overflow; and the planned normal proof views. The complete per-viewport list is the report's `notRun` data.
+The top-level `report.notRun` array has **48 entries: 46 required check names plus 2 smoke-flow-incomplete marker entries**. The marker entries are not two additional assertions.
 
-| Captured renderer statistic | Desktop failure | Mobile failure |
+The normal failure frames reported 152–154 draw calls, about 398,000 submitted triangles, and 10 allocated player models. These are workload counters from specific captured frames; they do not describe achieved FPS or whole-system rendering cost.
+
+## Controlled scheduling: what completed
+
+The separate diagnostic intercepts the app's RAF scheduling before load, then advances the actual queued callback with explicit timestamps. It leaves the real renderer and simulation intact. Real mouse input enters the game; real keyboard input aims and swings. No ball, runner or contact state is fabricated.
+
+All seven planned visual proofs were captured. The actual seeded swing produced contact quality **0.9455**, then a live ground ball and one runner. The live-ball proof records a real ball at approximately `(0.550, 0.269, 9.014)` metres in the automatic fielding view. The pre-contact proof is labeled honestly; the next proof is the first live frame, not a claim of a continuous follow-through animation. The engine currently hides the batter as it becomes a runner.
+
+Controlled menu mouse clicks completed in **7–81ms on desktop** and **15ms in the emulated mobile context**. Startup before the first manually rendered frame took 720ms and 685ms respectively. Capture calls took **1.163–7.922 seconds**. The whole controlled diagnostic took **173.7 seconds**, so it succeeded within its bound but was not generally fast.
+
+This does not isolate RAF scheduling as the cause of the normal failure: the diagnostic uses direct `mouse.click` on a measured DOM position while normal smoke uses `locator.click` with its actionability/completion behavior. Both scheduling and interaction method differ. The same-input comparison described below is still needed.
+
+## Timing interpretation and scope
+
+| Controlled measurement | Desktop | Mobile |
 | --- | ---: | ---: |
-| Draw calls | 206 | 209 |
-| Submitted triangles | 464,181 | 464,253 |
-| Geometries / textures | 62 / 23 | 63 / 23 |
-| Visible / allocated player models | 10 / 10 | 10 / 10 |
-| Crowd instances | 4,456 | 4,456 |
-| Pixel ratio | 1 | 1.25 |
-| Shadow map | 1024 | 1024 |
+| Actual app callbacks advanced | 91 | 3 |
+| Sum of synchronous callback wall time | 898.4ms | 446.6ms |
+| First callback wall time | 458.6ms | 420.9ms |
+| Mean callback time after first | 4.887ms | 12.850ms |
+| Median callback wall time | 3.5ms | 16.6ms |
+| Sum of reported host round trips | 136.150s | 1.621s |
+| CDP measurement interval (`Timestamp` delta) | 165.784s | 5.529s |
+| `TaskDuration` delta | 165.147s | 5.445s |
+| `TaskOtherDuration` delta | 163.977s | 4.965s |
+| `ThreadTime` delta | 0.827s | 0.264s |
+| `ProcessTime` delta | 2.620s | 0.470s |
+| `DevToolsCommandDuration` delta | 1.082s | 0.468s |
+| `ScriptDuration` delta | 0.063s | 0.005s |
+| Layout + style duration deltas | 0.026s | 0.007s |
 
-These counters establish the captured scene's rendering workload; they are not an FPS, frame-time, or physical-phone performance measurement. The cause of the remaining action/capture timeouts is unresolved. Further diagnosis must distinguish renderer responsiveness, browser/driver behavior, and harness overhead rather than simply enlarging timeouts.
+**Correction to the earlier “CPU counters” shorthand:** these duration fields must not all be described as CPU consumption. The harness did not request the `threadTicks` collection domain. The [official Performance protocol](https://chromedevtools.github.io/devtools-protocol/tot/Performance/#method-enable) distinguishes `timeTicks` and `threadTicks`. Here, the separate thread/process counters and measured callbacks are far smaller than the task-duration interval. It is incorrect to say the game consumed 165 seconds of app JavaScript CPU.
 
-## Separate Node evidence
+The callback timers cover synchronous JavaScript plus synchronous renderer/driver submission waits. They exclude asynchronous GPU completion. `TaskOtherDuration` is unattributed residual task duration, not a GPU timer. The renderer process counters also do not measure every browser/compositor/GPU-process cost. These quantities have different scopes and must not be added together or inverted into FPS.
 
-Runtime QA independently reran `npm test` against the frozen source: **19 tests passed, 0 failed**. Coverage includes deterministic three-inning replay, side changes, extras, walk-offs, bounded specials, timed batting, manual force-out throws, defender movement, input guards, and runner conservation. These are simulation/unit results. They do not prove that browser controls, visual animation, audio, or a human-played complete match work.
+The recorded `hostRoundTripMs` begins **before the diagnostic writes its checkpoint and phase log**, so its 136-second desktop sum includes Node logging/file work as well as protocol transit, browser scheduling and evaluation. It is not a clean measurement of CDP latency. That instrumentation scope is now explicit; it must be separated before attributing the gap.
 
-## Harness and reproducibility
+The long-task observer recorded desktop tasks of 408ms and 71ms, and one mobile task of 317ms. The first callback/render submission is visibly expensive. Later instrumented callbacks are much shorter, while large waits remain elsewhere. That is evidence against blaming repeated simulation/HUD JavaScript computation alone. It does not prove that layout, the browser, or the graphics driver is harmless in other phases.
 
-`scripts/browser-qa.mjs` uses real keyboard, pointer/touch and DOM actions, with the app's explicit `?qa=1` state hook for assertions. It writes periodic JSON checkpoints and phase markers. The whole-suite watchdog fires at **210 seconds**, writes a failed report with missing checks, performs bounded cleanup, and exits nonzero. CI additionally sends TERM after 240 seconds with a 10-second kill grace.
+## Diagnosis supported by this round
 
-Current bounds: launch 30 seconds plus a 31-second wrapper; actions, direct evaluations and input protocol calls 10 seconds; state reads 15 seconds; hook wait 30 seconds; each JPEG screenshot 15 seconds with a 16-second wrapper; context/browser cleanup 3 seconds; report writes 2 seconds. No context is requested again from the renderer-owned canvas: initialization reads its DOM dimensions and the existing scene's statistics.
+The app can construct the scene, receive real input, produce a correctly timed hit and advance a real batted ball when app frame delivery is controlled. The normal automatic loop still fails the required screenshot/click flow on this CI host. The largest unexplained elapsed time lies outside the measured app callback and its small recorded layout/style totals.
 
-Only four selected normal views and failure frames are captured. Each screenshot is captured **once as JPEG**; the saved artifact and optional log proof reuse the same bytes. `QA_LOG_PREVIEW=1` emits SHA-256-identified chunks of at most 46,000 base64 characters, and `QA_LOG_REPORT=1` emits the final JSON between explicit markers. Default logs remain compact apart from phase checkpoints.
+SwiftShader is confirmed as the backend. This makes software rendering, asynchronous submission/readback, compositor synchronization and contention plausible investigations, **not established causes**. The current data cannot distinguish those paths from protocol/actionability waits or diagnostic checkpoint overhead. No graphics downgrade, timeout increase, or final performance claim follows from these counters.
 
-```bash
-npm run dev
-# In a separate terminal on a permitted browser host:
-QA_BROWSER_PATH=/path/to/official/chrome npm run qa:browser
-```
+## Next bounded action
 
-Optional settings: `QA_BASE_URL`, `QA_OUTPUT_DIR`, and `PLAYWRIGHT_MODULE`. This execution host cannot launch Chrome because its socket syscall is denied; escalation was rejected by configured approval policy. The shared browser also rejected file-navigation by protocol policy. Neither restriction was bypassed. Actual browser evidence above came from private GitHub Actions.
+1. **Separate the measurement boundaries before changing product code.** For one no-op evaluation, one actual frame, and one quiet screenshot, record checkpoint/log duration separately from protocol-send-to-result duration and browser callback time. Collect a short browser trace spanning the renderer thread, compositor and GPU process, with wall and thread CPU timing kept distinct. Keep the existing time limits.
+2. **Run a same-source, same-input A/B.** Use the identical mouse-click primitive and viewport with automatic RAF and controlled RAF. If needed, compare locator click separately. This removes the present two-variable comparison and identifies whether the delay starts at command delivery, actionability, frame execution, or frame presentation/readback.
+3. **Change only the path implicated by that trace.** If frame presentation/submission waits dominate, test a render-cadence or platform/backend change while holding visual assets and resolution constant. If locator/actionability waits dominate, correct test synchronization or the observed UI behavior. Do not replace the required normal smoke with controlled capture.
+4. **Retest the ordinary game on the intended environment.** A permitted hardware-accelerated desktop and physical mobile Safari should establish target-device responsiveness, while CI retains its separately labeled backend results. Browser, gameplay and art acceptance must still match the same source fingerprint before release.
 
-`scripts/browser-qa-preview.mjs` can generate a self-contained local review HTML using official esbuild `0.28.2`. It does not publish a build. Its earlier preview is stale after subsequent source fixes and is not final QA evidence.
+No source changes or browser retries were made during this review. The only edited artifact is this runtime review.
 
-Three.js `0.187.0` is vendored with its core module, unmodified MIT license, and file-hash manifest. The npm package SHA-512 was verified before extraction; module import and geometry construction also passed. The official Chrome-for-Testing download succeeded locally, but local browser execution remained blocked as described above.
+## Harness and prior evidence
 
-## Returned findings and remaining gate
+The normal harness retains real interaction assertions, explicit missing-check failure, periodic report checkpoints, a 210-second watchdog and bounded cleanup. CI adds a 240-second TERM limit with a 10-second kill grace. The controlled diagnostic has its own output directory and `kind: controlled-frame-visual`; status `completed` must never be promoted to interactive `passed`.
 
-The delegated loop found and returned two integration defects: the original batter stayed visible after becoming a runner, and zero animation delta was converted back into a live frame step. Both source fixes were independently re-read. Later captured UI review found the mobile vertical rules label extending below the scoreboard; the final image confirms the horizontal replacement. These corrections are concrete progress, not release acceptance.
+Both harnesses save one JPEG per selected view and reuse those exact bytes in optional `PENNANT_QA_JPEG_*` log chunks. `QA_LOG_REPORT=1` emits the corresponding structured report. `QA_BROWSER_PATH`, `PLAYWRIGHT_MODULE` and `QA_BASE_URL` select an existing permitted test environment.
 
-Four earlier JPEGs in `test-results/ci-round3/` also passed independent hash/length verification, but belong to commit `52e919e295084d05b5a25387c8090fa238123c46`. That run was cancelled before a final report. Treat them as older partial visual evidence only.
+Local Chromium launch remains blocked by the execution host's socket policy; escalation was rejected. Shared-browser file navigation was also rejected by protocol policy. Neither restriction was bypassed. This round's browser evidence came from private GitHub Actions. Three.js 0.187.0 remains vendored with its MIT license and verified package/file integrity.
 
-The next bounded work item is to reproduce and diagnose browser action/capture responsiveness on the exact frozen build, then obtain a complete interaction smoke pass and a manually reviewed full match. Physical mobile Safari and the embedded itch.io build still require checks. Keep the release gate held until browser, gameplay and art reviews approve the same source fingerprint.
+Earlier rounds remain historical evidence: round 3 returned four hash-verified partial images before cancellation; round 5 matched fingerprint `5503a3a92074b2e1fc75f4baeb4e410a4f57cd5371fade99b35f9afad3b78fa3`, with two verified failure frames and a then-current 19-test Node pass. Those older captures do not validate the current source. Previously returned visibility, zero-delta animation and rules-label defects received source or captured fixes, but the normal interaction gate is still open.

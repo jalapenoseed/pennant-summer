@@ -2,7 +2,7 @@
 
 A Jalapeño Seed Productions baseball game in development, inspired by Ray Culp’s 1963 rookie season. Working title. Target: colorful SNES-inspired **3D** arcade baseball with whole-team play and historical/alternate career outcomes.
 
-**Current 0.3 development branch is a 3D baseball foundation.** It includes a seeded match engine, nine moving defenders, live ball flight/rolling, manual fielding and throws, runner advance/retreat, both clubs, Historical/Arcade rulesets and three innings with extras. The original 3D player/park geometry is an engineering art pass awaiting independent visual acceptance against the concept board.
+**Current 0.3 development branch is a 3D baseball foundation.** It includes a seeded match engine, nine moving defenders, live ball flight/rolling, manual fielding and throws, runner advance/retreat, both clubs, Historical/Arcade rulesets and three innings with extras, inning-by-inning scoring and a final R/H/E scorecard. Errors are not yet simulated. The original 3D player/park geometry is an engineering art pass awaiting independent visual acceptance against the concept board.
 
 This is not the complete first-playable milestone. Substitutions, steals, bunts, manual tag-ups, full era rules, verified historical lineups, announcer recordings and career progression remain unfinished. Fly catches return runners automatically. The shortened matchup is historical inspiration, not a reconstructed game log.
 
@@ -11,6 +11,8 @@ This is not the complete first-playable milestone. Substitutions, steals, bunts,
 Node 22+; no npm packages required. `npm run dev` serves http://localhost:5173. `npm test` runs rules and deterministic simulation regression tests. `npm run package:itch` checks assets, builds `dist/` and produces `releases/pennant-summer-html5.zip` (Python 3 required for ZIP packaging; on Windows use `$env:PYTHON='python'` if needed).
 
 Arrows aim or move the selected fielder; Space pitches/swings or throws to first. Q switches fielder; 1–4 throw to bases; R advances runners and F retreats. Z cycles fastball/curve/changeup; V or Shift adds power to a keyboard swing; X special in Arcade; P pause; Enter starts/replays. Mobile: Play button, direction pad, Pitch/Swing and Special buttons. A historical match has no special button. Tap the title button to change ruleset.
+
+Browser checks require an official Chromium/Playwright host. `npm run qa:browser` exercises normal desktop and mobile controls. `npm run qa:visual` separately advances actual app frames on a controlled clock to capture stable visual evidence and diagnose renderer stalls. Controlled visual completion never counts as interactive performance or gameplay approval. Both commands run in GitHub Actions and preserve reports and screenshots as separate artifacts.
 
 ## Development and art
 

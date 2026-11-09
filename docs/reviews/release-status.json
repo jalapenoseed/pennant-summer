@@ -4,18 +4,25 @@
   "visual": "failed",
   "browser": "failed",
   "gameplay": "pending",
-  "sourceFingerprint": "5503a3a92074b2e1fc75f4baeb4e410a4f57cd5371fade99b35f9afad3b78fa3",
+  "sourceFingerprint": "d2949ede07d1e7d12b4b4d866e471d69d6415d1327325ad52774baccc76f4d4c",
   "releaseApproved": false,
-  "notes": [
-    "19 Node tests pass; full interactive gameplay acceptance remains pending.",
-    "Final browser smoke failed screenshot/input timing bounds. Missing assertions are listed in its report; no pass inferred.",
-    "Actual art review confirms field-surface and rules-badge improvements, but settled hero, fielding and motion evidence is insufficient for approval.",
-    "Original character asset production and remaining baseball milestone features are still open."
-  ],
-  "reviewedSourceCommit": "88544b23180831643cff55d88d72d0f7ad75eceb",
-  "ciRun": "https://github.com/jalapenoseed/pennant-summer/actions/runs/42577124953",
+  "reviewedSourceCommit": "1dc089a92e9e040ed64f6371f6ebc6fa00896b3c",
+  "ciRun": "https://github.com/jalapenoseed/pennant-summer/actions/runs/42580009906",
   "simulationTests": {
-    "passed": 19,
-    "total": 19
-  }
+    "passed": 23,
+    "total": 23
+  },
+  "controlledVisualDiagnostic": {
+    "status": "completed",
+    "checks": 19,
+    "screenshots": 7,
+    "interactiveApproval": false
+  },
+  "notes": [
+    "23 Node tests pass. Full interactive gameplay acceptance remains pending.",
+    "Normal browser smoke failed screenshot/input timing bounds;46 required assertions were not run.",
+    "Separate controlled-frame diagnostic completed and provides seven actual stable views; it does not certify normal scheduling or performance.",
+    "Independent art review verifies roof obstruction and rules badge fixes; principal character quality and continuous contact/follow-through/run presentation still fail.",
+    "No release approval. Authored character production and remaining baseball milestone features remain open."
+  ]
 }
