@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1,
+  "description": "Only packages verified and admitted through the game-dev pipeline belong here. Empty means no external models are used.",
+  "assets": []
+}

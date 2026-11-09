@@ -1,0 +1,39 @@
+name: Test, build and deploy to itch
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+      - run: npm run package:itch
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pennant-summer-html5
+          path: releases/pennant-summer-html5.zip
+          if-no-files-found: error
+      - name: Push tested build to itch
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && env.BUTLER_API_KEY != ''
+        run: |
+          curl --fail --location --retry 2 --output "$RUNNER_TEMP/butler.zip" https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default
+          unzip -q "$RUNNER_TEMP/butler.zip" -d "$RUNNER_TEMP/butler"
+          chmod +x "$RUNNER_TEMP/butler/butler"
+          "$RUNNER_TEMP/butler/butler" push dist jalapenoseed/pennant-summer:html5 --userversion "0.2.0-${GITHUB_SHA:0:7}"
+      - name: Explain deployment status
+        if: env.BUTLER_API_KEY == ''
+        run: echo "Build passed. Automatic itch upload waits for repository secret BUTLER_API_KEY. Download the HTML5 artifact for manual upload."

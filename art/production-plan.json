@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "project": "pennant-summer",
+  "state": "specification-prepared",
+  "providerJobsSubmitted": 0,
+  "reason": "game-dev CLI unavailable on current host; user's asset-production desktop offline",
+  "target": {"format": "GLB", "units": "meters", "up": "Y", "mobileDrawCalls": 150, "textureMax": 1024, "initialDownloadMiB": 15},
+  "pipeline": ["source-reference", "generate-or-model", "inspect", "normalize-if-needed", "validate", "canonical-package", "verify", "vendor-dry-run", "admit", "in-game-review"],
+  "jobs": [
+    {"id":"player-base-1963","priority":1,"state":"planned","route":"reference -> Tripo (optional) -> Blender -> rig/animation -> GLB","trianglesMax":12000,"textureMax":1024,"lods":[12000,6000,2000],"heightMeters":1.83,"pivot":"feet center","spec":"art/specs/player-base.md"},
+    {"id":"equipment-kit-1963","priority":1,"state":"planned","route":"Blender procedural/source modeling -> GLB","trianglesMax":6000,"textureMax":512,"spec":"art/specs/equipment-kit.md"},
+    {"id":"philadelphia-park-kit","priority":2,"state":"planned","route":"verified plan -> Blender modular construction -> GLB","trianglesMax":65000,"textureMax":1024,"spec":"art/specs/park-kit.md"},
+    {"id":"baseball-animation-set","priority":2,"state":"planned","route":"licensed motion library/source animation -> Blender retarget -> GLB","clips":["idle","windup_R","release_R","swing_R","swing_L","run","catch_high","catch_low","throw_R","slide"],"spec":"art/specs/player-base.md"}
+  ]
+}

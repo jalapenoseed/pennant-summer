@@ -1,0 +1,3 @@
+import {createServer} from 'node:http';import {readFile,stat} from 'node:fs/promises';import {resolve, extname, sep} from 'node:path';
+const root=resolve(process.argv[2]||'.');const types={'.html':'text/html','.js':'text/javascript','.css':'text/css'};
+createServer(async(req,res)=>{try{const path=resolve(root,'.'+decodeURI(req.url.split('?')[0]==='/'?'/index.html':req.url.split('?')[0]));if(!(path===root||path.startsWith(root+sep)))throw Error('bad path');const file=await readFile(path);res.setHeader('Content-Type',types[extname(path)]||'application/octet-stream');res.end(file);}catch{res.writeHead(404);res.end('Not found');}}).listen(5173,'0.0.0.0',()=>console.log('http://localhost:5173'));

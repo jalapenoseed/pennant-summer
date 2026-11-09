@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.DS_Store
+.env*
+!.env.example
+releases/
+art/runs/
+art/staging/
+art/provider-downloads/
+test-results/
