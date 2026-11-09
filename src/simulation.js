@@ -58,6 +58,7 @@ export function createMatch(options = {}) {
   let resultTime = 0;
   let nextResult = null;
   let swing = null;
+  let aiPitchOutcome = null;
   let live = null;
   let queuedThrow = null;
   let movement = { x: 0, z: 0, until: -1 };
@@ -79,7 +80,7 @@ export function createMatch(options = {}) {
       name: role === 'P' ? state.pitcherName : `${state.teams[state.pitchingTeam].name} ${i + 1}`,
     }));
     state.players.push({ id: 'batter', role: 'B', team: state.battingTeam,
-      x: -1.25, z: 0.1, angle: 0, action: 'idle', phase: 0, name: state.batterName });
+      x: -1.25, z: 0.1, angle: Math.PI / 2, action: 'idle', phase: 0, name: state.batterName });
     syncRunnerPlayers();
     state.selectedFielderId = `${state.pitchingTeam}-P`;
   }
@@ -226,6 +227,7 @@ export function createMatch(options = {}) {
       type, special,
       aimX: clamp(finite(payload.aimX), -1, 1), aimY: clamp(finite(payload.aimY), -1, 1),
       progress: 0, duration: type === 'changeup' ? 1.3 : type === 'curve' ? 1.17 : PITCH_SECONDS,
+      windupProgress: 0, windingUp: true, elapsed: 0, windupDuration: 0.35,
     };
     state.pitchCount++;
     state.phase = 'pitch';
@@ -233,8 +235,9 @@ export function createMatch(options = {}) {
     state.ball = { x: 0.4, y: 1.95, z: 18.44 };
     state.message = special ? 'Arcade pitch!' : `${type === 'changeup' ? 'Changeup' : type === 'curve' ? 'Curveball' : 'Fastball'} — here it comes!`;
     swing = null;
+    aiPitchOutcome = null;
     const pitcher = state.players.find(p => p.role === 'P');
-    pitcher.action = 'pitch';
+    pitcher.action = 'windup';
     pitcher.phase = 0;
     return true;
   }
@@ -254,19 +257,31 @@ export function createMatch(options = {}) {
     return true;
   }
 
+  function chooseAISwing() {
+    if (aiPitchOutcome !== null) return;
+    const pitch = state.pitch;
+    const inZone = Math.abs(pitch.aimX) <= 0.69 && Math.abs(pitch.aimY) <= 0.69;
+    const tries = inZone ? random() < 0.81 : random() < 0.32;
+    if (tries) {
+      const whiff = (pitch.type === 'curve' ? 0.29 : 0.22) + (pitch.special ? 0.23 : 0);
+      if (random() > whiff) {
+        swing = { progress: 0.82 + (random() - 0.5) * 0.25,
+          aimX: pitch.aimX + (random() - 0.5) * 0.4, aimY: pitch.aimY,
+          power: random() < 0.27, special: false };
+        aiPitchOutcome = 'contact';
+      } else aiPitchOutcome = 'miss';
+      const batter = state.players.find(p => p.role === 'B');
+      if (batter) { batter.action = 'swing'; batter.phase = 0; }
+    } else aiPitchOutcome = 'take';
+  }
+
   function resolvePitch() {
     const pitch = state.pitch;
     const inZone = Math.abs(pitch.aimX) <= 0.69 && Math.abs(pitch.aimY) <= 0.69;
     if (!state.isPlayerBatting) {
-      const tries = inZone ? random() < 0.81 : random() < 0.32;
-      if (tries) {
-        const whiff = (pitch.type === 'curve' ? 0.29 : 0.22) + (pitch.special ? 0.23 : 0);
-        if (random() > whiff) {
-          swing = { progress: 0.82 + (random() - 0.5) * 0.25,
-            aimX: pitch.aimX + (random() - 0.5) * 0.4, aimY: pitch.aimY,
-            power: random() < 0.27, special: false };
-        } else { pitchResult('strike'); return; }
-      } else { pitchResult(inZone ? 'strike' : 'ball'); return; }
+      chooseAISwing();
+      if (aiPitchOutcome === 'miss') { pitchResult('strike'); return; }
+      if (aiPitchOutcome === 'take') { pitchResult(inZone ? 'strike' : 'ball'); return; }
     }
     if (!swing) { pitchResult(inZone ? 'strike' : 'ball'); return; }
     const timing = Math.abs(swing.progress - 0.82);
@@ -411,9 +426,9 @@ export function createMatch(options = {}) {
     state.bases = bases;
     state.score[state.battingTeam === 'home' ? 0 : 1] += runs;
     const batter = state.runners.find(r => r.fromBase === 0);
-    const hit = live.hit && !batter?.out;
+    const hit = live.hit && !batter?.out && live.totalOuts === 0;
     if (hit) state.hits[state.battingTeam === 'home' ? 0 : 1]++;
-    state.lastPlay = { type: live.label === 'Home run!' ? 'home-run' : hit ? 'hit' : 'groundout',
+    state.lastPlay = { type: live.label === 'Home run!' ? 'home-run' : hit ? 'hit' : !batter?.out ? 'fielder-choice' : 'groundout',
       runs, outs: live.totalOuts, bases: [...bases] };
     const suffix = runs ? ` ${runs} run${runs === 1 ? '' : 's'} score!` : '';
     live = null;
@@ -582,16 +597,27 @@ export function createMatch(options = {}) {
     }
     if (state.phase === 'pitch') {
       const pitch = state.pitch;
-      pitch.progress = Math.min(1, pitch.progress + dt / pitch.duration);
+      const previousElapsed = pitch.elapsed;
+      pitch.elapsed += dt;
+      const pitcher = state.players.find(p => p.role === 'P');
+      pitch.windupProgress = Math.min(1, pitch.elapsed / pitch.windupDuration);
+      if (pitch.elapsed < pitch.windupDuration) {
+        if (pitcher) { pitcher.action = 'windup'; pitcher.phase = pitch.windupProgress; }
+        return;
+      }
+      pitch.windingUp = false;
+      const flightDt = dt - Math.max(0, pitch.windupDuration - previousElapsed);
+      pitch.progress = Math.min(1, pitch.progress + flightDt / pitch.duration);
       const t = pitch.progress;
       const bend = pitch.type === 'curve' ? Math.sin(t * Math.PI) * 0.85 : pitch.special ? Math.sin(t * Math.PI * 3) * 0.45 : 0;
       state.ball = { x: 0.4 * (1 - t) + pitch.aimX * 0.65 * t + bend,
         y: 1.95 * (1 - t) + (0.95 + pitch.aimY * 0.75) * t + Math.sin(t * Math.PI) * 0.25,
         z: 18.44 * (1 - t) };
-      const pitcher = state.players.find(p => p.role === 'P');
       if (pitcher) { pitcher.action = t < 0.7 ? 'pitch' : 'idle'; pitcher.phase = t; }
+      if (!state.isPlayerBatting && t >= 0.78) chooseAISwing();
       const batter = state.players.find(p => p.role === 'B');
       if (batter && swing) batter.phase = clamp((t - swing.progress) / 0.2, 0, 1);
+      else if (batter && aiPitchOutcome === 'miss') batter.phase = clamp((t - 0.78) / 0.2, 0, 1);
       if (t >= 1) resolvePitch();
       return;
     }

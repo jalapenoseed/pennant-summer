@@ -80,7 +80,7 @@ export function createPlayer(spec, materials) {
   const buckle=new THREE.Mesh(new THREE.BoxGeometry(.055,.04,.02),materials.stitch);buckle.position.set(0,.058,.166);hips.add(buckle);
   for(let i=0;i<4;i++) ellipsoid(torso,materials.pale,.013,.013,.007,0,.15+i*.11,.174);
   cylinder(torso,skin,.075,.12,0,.64,0);
-  const head=new THREE.Group();head.position.set(0,.83,0);torso.add(head);
+  const head=new THREE.Group();head.name='Articulated head';head.position.set(0,.83,0);torso.add(head);
   ellipsoid(head,skin,.165,.204,.145,0,0,0);
   ellipsoid(head,skin,.135,.10,.13,0,-.115,.024);
   ellipsoid(head,materials.dark,.158,.12,.139,0,.035,-.019);
@@ -129,13 +129,13 @@ export function createPlayer(spec, materials) {
     legs.push({thigh,knee,foot});
   }
 
-  const glove=new THREE.Group();arms[0].hand.add(glove);glove.position.set(0,-.055,.02);glove.rotation.set(-.4,0,.2);
+  const glove=new THREE.Group();glove.name='Leather fielding glove';arms[0].hand.add(glove);glove.position.set(0,-.055,.02);glove.rotation.set(-.4,0,.2);
   ellipsoid(glove,materials.leather,.13,.15,.067,0,0,0);
   ellipsoid(glove,materials.dark,.087,.09,.018,.01,.025,.057);
   for(let i=0;i<4;i++) {const finger=ellipsoid(glove,materials.leather,.032,.105,.042,-.075+i*.046,.09,.012);finger.rotation.z=(1.5-i)*.075;}
   const thumb=ellipsoid(glove,materials.leather,.045,.11,.047,-.11,-.012,.028);thumb.rotation.z=-.65;
   for(let i=0;i<6;i++) ellipsoid(glove,materials.stitch,.012,.015,.009,-.093+i*.036,-.072,.058);
-  const bat=new THREE.Group();arms[1].hand.add(bat);bat.rotation.z=-.12;
+  const bat=new THREE.Group();bat.name='Wood bat';arms[1].hand.add(bat);bat.rotation.z=Math.PI-.12;
   cylinder(bat,materials.wood,.019,.36,0,.17,0,.025);
   cylinder(bat,materials.wood,.026,.61,0,.65,0,.043);
   ellipsoid(bat,materials.wood,.043,.04,.043,0,.965,0);
@@ -174,16 +174,24 @@ export function createPlayer(spec, materials) {
       legs[0].knee.rotation.x=Math.max(0,-wave)*1.1;legs[1].knee.rotation.x=Math.max(0,wave)*1.1;
       arms[0].shoulder.rotation.x=opposite*.62;arms[1].shoulder.rotation.x=wave*.62;
       arms[0].elbow.rotation.x=arms[1].elbow.rotation.x=-1.0;
-    } else if(action.includes('pitch')||action==='windup') {
-      const wind=Math.sin(Math.min(p/.6,1)*Math.PI*.5), release=Math.max(0,(p-.55)/.45);
-      torso.rotation.y=-wind*.6+release*1.2;torso.rotation.x=release*.35;
-      legs[0].thigh.rotation.x=-wind*1.1+release*1.2;legs[0].knee.rotation.x=wind*1.4*(1-release);
-      arms[0].shoulder.rotation.x=-1.0+release*1.3;arms[0].elbow.rotation.x=-.7;
-      arms[1].shoulder.rotation.x=-wind*2.9+release*3.9;arms[1].shoulder.rotation.z=.35;
-      arms[1].elbow.rotation.x=-.85*(1-release);
+    } else if(action==='windup') {
+      const wind=Math.sin(Math.min(p,1)*Math.PI*.5);
+      torso.rotation.y=-wind*.6;
+      legs[0].thigh.rotation.x=-wind*1.1;legs[0].knee.rotation.x=wind*1.4;
+      arms[0].shoulder.rotation.x=-1.0;arms[0].elbow.rotation.x=-.7;
+      arms[1].shoulder.rotation.x=wind*2.9;arms[1].shoulder.rotation.z=.35;
+      arms[1].elbow.rotation.x=-.85;
+    } else if(action.includes('pitch')) {
+      const follow=Math.min(p/.7,1);
+      torso.rotation.y=.25+follow*.6;torso.rotation.x=.12+follow*.32;
+      legs[0].thigh.rotation.x=-.4;legs[0].knee.rotation.x=.3;
+      legs[1].thigh.rotation.x=follow*.45;legs[1].knee.rotation.x=follow*.3;
+      arms[0].shoulder.rotation.x=-.6+follow*.8;arms[0].elbow.rotation.x=-.9;
+      arms[1].shoulder.rotation.x=-2.0+follow*1.65;arms[1].shoulder.rotation.z=.16-follow*.4;
+      arms[1].elbow.rotation.x=-.05-follow*.25;
     } else if(action.includes('throw')) {
       torso.rotation.y=Math.sin(p*Math.PI)*-.65;
-      arms[1].shoulder.rotation.x=-2.5+Math.min(p*1.5,1)*3.2;arms[1].elbow.rotation.x=-.4;
+      arms[1].shoulder.rotation.x=2.5-Math.min(p*1.5,1)*3.2;arms[1].elbow.rotation.x=-.4;
       arms[0].shoulder.rotation.x=-1.3;legs[0].thigh.rotation.x=-.35;
     } else if(data.role==='B') {
       const swinging=action.includes('swing')||action.includes('bat')&&p>0;
@@ -196,7 +204,7 @@ export function createPlayer(spec, materials) {
       arms[1].elbow.rotation.set(-1.45+swing*1.15,0,0);
       arms[0].shoulder.rotation.set(-1.15-swing*.35,0,-.55+swing*.2);
       arms[0].elbow.rotation.set(-1.25+swing*.75,0,0);
-      bat.rotation.set(.25,0,-.20-swing*.4);
+      bat.rotation.set(.25,0,Math.PI-.20-swing*.4);
     } else if(catching||action.includes('field')||action.includes('catch')||action.includes('ready')) {
       hips.position.y=catching?.64:.83;torso.rotation.x=catching?.14:.22;
       legs[0].thigh.rotation.set(-.9,0,-.3);legs[1].thigh.rotation.set(-.9,0,.3);
@@ -204,6 +212,9 @@ export function createPlayer(spec, materials) {
       arms[0].shoulder.rotation.x=-.78;arms[0].elbow.rotation.x=-.32;
       arms[1].shoulder.rotation.x=-.5;arms[1].elbow.rotation.x=-.55;
       if(action.includes('catch')){arms[0].shoulder.rotation.x=-1.8;arms[0].elbow.rotation.x=-.1;}
+    } else if(action==='celebrate') {
+      arms[0].shoulder.rotation.set(0,0,-2.6);arms[1].shoulder.rotation.set(0,0,2.6);
+      hips.position.y=.93+Math.max(0,Math.sin(time*7))*.12;
     } else {
       torso.rotation.z=Math.sin(time*1.6+seed)*.012;
       if(data.role==='P') {arms[0].shoulder.rotation.x=-.85;arms[0].elbow.rotation.x=-1.0;arms[1].shoulder.rotation.x=-.8;arms[1].elbow.rotation.x=-1.0;}

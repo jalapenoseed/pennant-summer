@@ -1,4 +1,5 @@
 import * as THREE from '../vendor/three.module.js';
+import { FIELD_RADIUS, WALL_HEIGHT } from '../simulation.js';
 
 // Original architectural interpretation of a compact, mid-century urban park.
 // Coordinates and advertisements are authored art, not historical source data.
@@ -24,7 +25,7 @@ export function createStadium(scene) {
   const green=material('#235b48'),greenLight=material('#42775c'),greenDark=material('#163f36'),cream=material('#ece1bd'),brickMat=material('#b5a18a',{map:brick}),rail=material('#a4b7a0'),concrete=material('#a89c7c'),chalk=material('#f4e8c5'),roof=material('#436c58');
   planeGround(root,material('#8e9c62'),420,420,0,60,-.12);
   flatShape(root,[[-95,-34],[95,-34],[106,70],[73,113],[0,132],[-73,113],[-106,70]],grass,0);
-  const fieldRadius=98,wallHeight=3.6;
+  const fieldRadius=FIELD_RADIUS,wallHeight=WALL_HEIGHT;
   const boundary=Array.from({length:37},(_,i)=>{const a=-Math.PI/4+i*Math.PI/72;return[Math.sin(a)*fieldRadius,Math.cos(a)*fieldRadius];});
   const adAnchors=[boundary[0],boundary[8],boundary[18],boundary[28],boundary[36]];
   // Continuous clay apron around the infield, with an inset grass diamond.

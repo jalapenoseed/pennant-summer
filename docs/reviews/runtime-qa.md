@@ -64,9 +64,9 @@ For that authored-game CI review, `QA_LOG_PREVIEW=1` optionally writes four JPEG
 
 ## Integration inspection findings
 
-These are source-level findings, not substitutes for visual review. They were returned to the rendering owner for correction.
+These are source-level findings, not substitutes for visual review. They were returned to the rendering owner and both source corrections were independently re-read. Browser regression evidence remains pending.
 
-| Finding | Evidence | Required correction |
+| Finding | Evidence | Correction status |
 | --- | --- | --- |
-| Original batter remains visible after becoming a runner | Simulation marks the batter `hidden=true` during live play; renderer unconditionally restores group visibility and player update does not read `hidden`. | Respect the simulation's visibility flag so one athlete is not drawn twice. |
-| Pause advances animation time | Parent passes `dt=0` while paused; renderer's `dt || 1/60` changes zero back to a frame step. | Preserve a zero delta if paused motion is intended to freeze. |
+| Original batter remains visible after becoming a runner | Simulation marks the batter `hidden=true` during live play; renderer originally unconditionally restored group visibility. | Fixed in source: group visibility now respects `!p.hidden`. |
+| Pause advances animation time | Parent passes `dt=0` while paused; renderer originally changed zero back to a frame step with `dt || 1/60`. | Fixed in source: finite zero deltas remain zero. |

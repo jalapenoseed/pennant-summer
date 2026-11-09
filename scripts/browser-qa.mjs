@@ -192,6 +192,8 @@ async function testViewport(spec) {
     await page.waitForTimeout(100);
     const houston = await state(page);
     check(spec.name + ' Houston is selectable and bats first', houston.playerTeam === 'away' && houston.isPlayerBatting === true, houston);
+    await page.locator('#camera').selectOption('batting');
+    await page.waitForTimeout(650);
     await snap(page, record, spec.name + '-houston-batting');
     const layout = await page.evaluate(() => ({ viewport: innerWidth, documentWidth: document.documentElement.scrollWidth, bodyWidth: document.body.scrollWidth }));
     check(spec.name + ' no horizontal overflow', layout.documentWidth <= layout.viewport && layout.bodyWidth <= layout.viewport, layout);
