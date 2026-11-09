@@ -48,6 +48,16 @@ function limb(parent,material,length,thickness) {
   m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;
 }
 
+function adultHeadGeometry() {
+  // Cheek, jaw and chin planes define the silhouette; no stacked face spheres.
+  const rings=[[-.205,.073,.103,.075],[-.145,.132,.126,.108],[-.045,.161,.144,.139],[.065,.158,.128,.143],[.145,.142,.114,.122],[.180,.108,.082,.095]];
+  const vertices=[],uv=[],indices=[],segments=10;
+  for(let r=0;r<rings.length;r++){const[y,rx,front,back]=rings[r];for(let i=0;i<segments;i++){const a=i*Math.PI*2/segments,cos=Math.cos(a);vertices.push(Math.sin(a)*rx,y,cos*(cos>=0?front:back));uv.push(i/segments,r/(rings.length-1));}}
+  for(let r=0;r<rings.length-1;r++)for(let i=0;i<segments;i++){const a=r*segments+i,b=r*segments+(i+1)%segments,c=b+segments,d=a+segments;indices.push(a,b,d,b,c,d);}
+  for(let i=1;i<segments-1;i++){indices.push(0,i+1,i);const top=(rings.length-1)*segments;indices.push(top,top+i,top+i+1);}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(indices);g.computeVertexNormals();return g;
+}
+
 function skinArticulatedSurfaces(group,castShadow) {
   // Rigid skin weights retain the authored joints and props while batching all
   // surfaces into one skinned mesh. This is 9–10 material passes per character,
@@ -76,7 +86,8 @@ export function createPlayer(spec, materials) {
   const skin=materials.skin[seed%materials.skin.length];
   const group=new THREE.Group();group.name=`player-${spec.id}`;group.scale.setScalar(1.14);
   const hips=new THREE.Bone();hips.position.y=.93;group.add(hips);
-  ellipsoid(hips,kit.cloth,.232,.18,.155,0,-.005,0);
+  const seatProfile=[[.125,-.18],[.215,-.13],[.240,-.035],[.235,.035],[.215,.115]].map(([r,y])=>new THREE.Vector2(r,y));
+  const seat=new THREE.Mesh(new THREE.LatheGeometry(seatProfile,14),kit.cloth);seat.scale.z=.68;seat.castShadow=seat.receiveShadow=true;hips.add(seat);
   // Tapered wool jersey: a broad adult chest, visible waist, short sleeves.
   const torso=new THREE.Bone();hips.add(torso);
   const profile=[[.205,.045],[.213,.16],[.227,.34],[.265,.49],[.237,.565],[.095,.63]].map(([r,y])=>new THREE.Vector2(r,y));
@@ -87,18 +98,15 @@ export function createPlayer(spec, materials) {
   for(let i=0;i<4;i++) ellipsoid(torso,materials.pale,.013,.013,.007,0,.15+i*.11,.174);
   cylinder(torso,skin,.075,.12,0,.64,0);
   const head=new THREE.Bone();head.name='Articulated head';head.position.set(0,.83,0);torso.add(head);
-  ellipsoid(head,skin,.165,.204,.145,0,0,0);
-  ellipsoid(head,skin,.135,.10,.13,0,-.115,.024);
+  const face=new THREE.Mesh(adultHeadGeometry(),skin);face.castShadow=face.receiveShadow=true;head.add(face);
   ellipsoid(head,materials.dark,.158,.12,.139,0,.035,-.019);
-  // Forehead and jaw remain in front of the hair volume.
-  ellipsoid(head,skin,.148,.16,.10,0,-.015,.058);
   for(const side of [-1,1]) {
     ellipsoid(head,skin,.038,.058,.027,side*.163,-.006,0);
     ellipsoid(head,materials.eye,.034,.021,.014,side*.061,.017,.143);
     ellipsoid(head,materials.dark,.012,.016,.009,side*.061,.017,.156);
     const brow=ellipsoid(head,materials.dark,.042,.012,.014,side*.062,.052,.143);brow.rotation.z=side*-.12;
   }
-  ellipsoid(head,skin,.026,.048,.038,0,-.025,.155);
+  const nose=new THREE.Mesh(new THREE.ConeGeometry(.031,.077,4),skin);nose.rotation.x=Math.PI/2;nose.position.set(0,-.022,.169);nose.castShadow=true;head.add(nose);
   ellipsoid(head,materials.dark,.044,.006,.008,0,-.102,.146);
   const cap=new THREE.Mesh(new THREE.SphereGeometry(.183,18,10,0,Math.PI*2,0,Math.PI*.54),kit.trim);
   cap.position.set(0,.108,-.002);cap.scale.y=.8;cap.castShadow=true;head.add(cap);
@@ -175,6 +183,15 @@ export function createPlayer(spec, materials) {
     const forearm=target.clone().sub(elbow).applyQuaternion(arm.shoulder.quaternion.clone().invert()).normalize();
     arm.elbow.quaternion.setFromUnitVectors(down,forearm);
   }
+  function plantLeadFoot(leg,target) {
+    const origin=leg.thigh.position,delta=target.clone().sub(origin),distance=THREE.MathUtils.clamp(delta.length(),.04,.835),direction=delta.normalize();
+    const bend=new THREE.Vector3(0,0,1);bend.addScaledVector(direction,-bend.dot(direction)).normalize();
+    const along=(.4*.4-.44*.44+distance*distance)/(2*distance),height=Math.sqrt(Math.max(0,.4*.4-along*along));
+    const knee=origin.clone().addScaledVector(direction,along).addScaledVector(bend,height);
+    leg.thigh.quaternion.setFromUnitVectors(down,knee.clone().sub(origin).normalize());
+    leg.knee.quaternion.setFromUnitVectors(down,target.clone().sub(knee).applyQuaternion(leg.thigh.quaternion.clone().invert()).normalize());
+    leg.foot.quaternion.copy(leg.thigh.quaternion).multiply(leg.knee.quaternion).invert();
+  }
   function update(data,time,dt) {
     const x=data.x??previousX,z=data.z??previousZ;
     const speed=Math.hypot(x-previousX,z-previousZ)/Math.max(dt||.016,.001);
@@ -195,6 +212,7 @@ export function createPlayer(spec, materials) {
       arms[0].elbow.rotation.x=arms[1].elbow.rotation.x=-1.0;
     } else if(action==='windup') {
       const wind=Math.sin(Math.min(p,1)*Math.PI*.5);
+      hips.position.z=-wind*.035;
       torso.rotation.y=-wind*.6;
       legs[0].thigh.rotation.x=-wind*1.1;legs[0].knee.rotation.x=wind*1.4;
       arms[0].shoulder.rotation.x=-1.0;arms[0].elbow.rotation.x=-.7;
@@ -202,11 +220,13 @@ export function createPlayer(spec, materials) {
       arms[1].elbow.rotation.x=-.85;
     } else if(action.includes('pitch')) {
       const follow=Math.min(p/.7,1);
+      hips.position.set(0,.79-follow*.04,.12+follow*.23);
       torso.rotation.y=.25+follow*.6;torso.rotation.x=.12+follow*.32;
-      legs[0].thigh.rotation.x=-.4;legs[0].knee.rotation.x=.3;
-      legs[1].thigh.rotation.x=follow*.45;legs[1].knee.rotation.x=follow*.3;
+      plantLeadFoot(legs[0],new THREE.Vector3(-.125,.055-hips.position.y,.50-hips.position.z));
+      legs[1].thigh.rotation.x=.35+follow*.55;legs[1].knee.rotation.x=.15+follow*.90;
+      legs[1].foot.rotation.x=-.50;
       arms[0].shoulder.rotation.x=-.6+follow*.8;arms[0].elbow.rotation.x=-.9;
-      arms[1].shoulder.rotation.x=-2.0+follow*1.65;arms[1].shoulder.rotation.z=.16-follow*.4;
+      arms[1].shoulder.rotation.x=-2.45+follow*2.10;arms[1].shoulder.rotation.z=.16-follow*.4;
       arms[1].elbow.rotation.x=-.05-follow*.25;
     } else if(action.includes('throw')) {
       torso.rotation.y=Math.sin(p*Math.PI)*-.65;
@@ -217,9 +237,10 @@ export function createPlayer(spec, materials) {
       const swing=swinging?Math.sin(Math.min(p,1)*Math.PI*.62):0;
       const handedSide=(data.x??0)>0?-1:1;
       torso.rotation.y=handedSide*(-.45-swing*.30);head.rotation.y=-group.rotation.y-torso.rotation.y;
-      legs[0].thigh.rotation.x=-.12;legs[1].thigh.rotation.x=.10;
-      legs[0].knee.rotation.x=legs[1].knee.rotation.x=.18;
-      hips.position.y=.90;
+      legs[0].thigh.rotation.set(-.25,0,-.16);legs[1].thigh.rotation.set(-.25,0,.16);
+      legs[0].knee.rotation.x=legs[1].knee.rotation.x=.45;
+      legs[0].foot.rotation.x=legs[1].foot.rotation.x=-.20;
+      hips.position.y=.87;torso.rotation.x=.065;
       const target=data.contactTarget||{x:0,y:.95,z:.3};
       const contactGripY=THREE.MathUtils.clamp((target.y+.30)/1.14-.9,.12,.52);
       const grip=new THREE.Vector3(.10*handedSide,.44,.20).lerp(new THREE.Vector3(0,contactGripY,.38),swing);

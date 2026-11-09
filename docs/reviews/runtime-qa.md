@@ -1,6 +1,24 @@
-# Runtime QA — final handoff
+# Runtime QA — reviewed evidence and round 2 diagnostics
 
 Updated 2026-11-09. **Browser smoke: failed. Release approval: withheld.** Real 3D frames were captured and source identity was verified, but desktop and mobile interaction flows did not complete. Node simulation checks are separate evidence.
+
+## Round 2 controlled-frame diagnostic
+
+Implemented `scripts/browser-qa-visual.mjs`; syntax checked, but **not yet executed in a browser**. The previously failed interactive smoke remains unchanged and authoritative for its own source snapshot. This diagnostic must never replace that gate.
+
+Before the app loads, the diagnostic queues its actual `requestAnimationFrame` callbacks instead of scheduling them autonomously. It then invokes those callbacks with explicit 1–40ms timestamps. It uses real Playwright mouse clicks on menu buttons and real keyboard input to aim and swing; it does not fabricate simulation state or replace the renderer. The seeded input sequence was separately exercised against the Node simulation and produces actual contact and a live ground ball; that fixture check is not browser evidence.
+
+Planned proofs are desktop title, settled plate, static fielding composition, pre-contact swing, first live frame after contact, genuine batted-ball play using the automatic fielding camera, and a settled mobile plate view. The pre-contact image is explicitly labeled. The current engine hides the batter immediately at the pitch-to-live transition, so the diagnostic does not claim to capture a continuous follow-through pose that the simulation does not provide.
+
+The output is `test-results/browser-visual/diagnostic-report.json`, with `kind: controlled-frame-visual` and `interactiveSmoke.status: not-run`. Successful visual collection uses status `completed`, not an interactive `passed`. Each JPEG is captured once, hashed, saved, and optionally logged through the same `PENNANT_QA_JPEG_*` chunk contract. Source file hashes and the release fingerprint bind the evidence to the exact implementation.
+
+```bash
+QA_LOG_PREVIEW=1 QA_LOG_REPORT=1 node scripts/browser-qa-visual.mjs
+```
+
+The script has a 210-second whole-suite watchdog, bounded startup/input/frame/capture operations, and bounded cleanup. It reports each actual callback's synchronous wall time, host round-trip time, the renderer's own call timings, optional app callback timing, CDP Task/Script/Layout/RecalcStyle CPU-counter deltas, long tasks, and GPU renderer metadata when available. These diagnostics exclude asynchronous GPU completion and do not measure autonomous FPS or physical-phone performance.
+
+The next evidence comparison is specific: if quiet controlled frames and real menu input complete quickly while the same source's autonomous smoke stalls, that supports investigating scheduling/render contention. If quiet captures still stall, investigate the browser/driver/readback path. Neither result alone establishes a cause. The current DOM write caching, immediate camera cuts, and unchanged-frame render savings are source changes under test; no performance improvement is certified before measurements. No longer timeouts or local sandbox/browser-policy workarounds were introduced.
 
 ## Exact reviewed build
 

@@ -34,6 +34,18 @@ jobs:
           QA_LOG_PREVIEW: "1"
           QA_LOG_REPORT: "1"
         run: timeout --signal=TERM --kill-after=10s 240s npm run qa:browser
+      - name: Capture controlled-frame visual diagnostics
+        if: always()
+        env:
+          QA_LOG_PREVIEW: "1"
+          QA_LOG_REPORT: "1"
+        run: timeout --signal=TERM --kill-after=10s 240s npm run qa:visual
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: controlled-frame-visual-evidence
+          path: test-results/browser-visual
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: always()
         with:

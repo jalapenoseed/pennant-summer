@@ -26,6 +26,23 @@ function playBothWays(match) {
   if (s.phase === 'throw' && !s.isPlayerBatting) match.input('throw', { base: 1 });
 }
 
+function setBottomThird(match, score = [0, 0]) {
+  assert.equal(match.state.half, 'bottom');
+  Object.assign(match.state, {
+    inning: 3, score: [...score],
+    lineScore: [
+      { inning: 1, home: score[0], away: score[1], homeStatus: 'complete', awayStatus: 'complete' },
+      { inning: 2, home: 0, away: 0, homeStatus: 'complete', awayStatus: 'complete' },
+      { inning: 3, home: 0, away: 0, homeStatus: 'active', awayStatus: 'complete' },
+    ],
+  });
+}
+
+function assertRunTotals(state) {
+  const lineTotals = ['home', 'away'].map(team => state.lineScore.reduce((total, inning) => total + (inning[team] ?? 0), 0));
+  assert.deepEqual(state.score, lineTotals);
+}
+
 test('initial match exposes a 3D nine-defender field and Ray Culp on the mound', () => {
   const { state } = createMatch();
   assert.equal(state.pitcherName, 'Ray Culp');
@@ -40,6 +57,10 @@ test('initial match exposes a 3D nine-defender field and Ray Culp on the mound',
   assert.ok(state.players.find(p => p.role === 'B').x > 0);
   assert.equal(state.players.find(p => p.role === 'B').angle, -Math.PI / 2);
   assert.equal(state.scheduledInnings, 3);
+  assert.deepEqual(state.errors, [0, 0]);
+  assert.equal(state.lineScore.length, 3);
+  assert.deepEqual(state.lineScore[0], { inning: 1, home: null, away: 0, homeStatus: 'pending', awayStatus: 'active' });
+  assert.equal(state.lineScore[1].away, null);
 });
 
 test('three-inning match reaches a winner with identical seeded replays', () => {
@@ -62,6 +83,11 @@ test('three-inning match reaches a winner with identical seeded replays', () => 
   assert.ok(a.phases.includes('pitch'));
   assert.ok(a.state.winner === 'home' || a.state.winner === 'away');
   assert.equal(a.state.ball, null);
+  assertRunTotals(a.state);
+  assert.equal(a.state.half, 'top');
+  assert.equal(a.state.lineScore[2].home, null);
+  assert.equal(a.state.lineScore[2].homeStatus, 'not-needed');
+  assert.equal(a.state.lineScore[2].awayStatus, 'complete');
 });
 
 test('third out clears runners and switches the controlled side', () => {
@@ -76,6 +102,7 @@ test('third out clears runners and switches the controlled side', () => {
   assert.equal(match.state.battingTeam, 'home');
   assert.equal(match.state.pitchingTeam, 'away');
   assert.equal(match.state.isPlayerBatting, false);
+  assert.deepEqual(match.state.lineScore[0], { inning: 1, home: 0, away: 0, homeStatus: 'active', awayStatus: 'complete' });
 });
 
 test('tied three-inning game continues into extras without a ghost runner', () => {
@@ -85,13 +112,16 @@ test('tied three-inning game continues into extras without a ghost runner', () =
   assert.equal(match.state.half, 'top');
   assert.equal(match.state.phase, 'ready');
   assert.deepEqual(match.state.bases, [false, false, false]);
+  assert.equal(match.state.lineScore.length, 4);
+  assert.deepEqual(match.state.lineScore[3], { inning: 4, home: null, away: 0, homeStatus: 'pending', awayStatus: 'active' });
 });
 
 test('bottom-of-third bases-loaded walk ends the game as a walk-off', () => {
   const match = createMatch({ seed: 2 });
   runUntil(match, s => s.half === 'bottom', pitchAtCentre);
   // Scenario setup only: the pitch and walk are resolved through public input/update.
-  Object.assign(match.state, { inning: 3, score: [0, 0], balls: 3, bases: [true, true, true] });
+  setBottomThird(match);
+  Object.assign(match.state, { balls: 3, bases: [true, true, true] });
   runUntil(match, s => s.phase === 'pitch');
   assert.ok(Math.abs(match.state.pitch.aimX) > 0.69 || Math.abs(match.state.pitch.aimY) > 0.69);
   runUntil(match, s => s.phase === 'end');
@@ -99,6 +129,10 @@ test('bottom-of-third bases-loaded walk ends the game as a walk-off', () => {
   assert.equal(match.state.winner, 'home');
   assert.equal(match.state.lastPlay.type, 'walk');
   assert.match(match.state.message, /Walk-off/);
+  assert.equal(match.state.lineScore[2].home, 1);
+  assert.equal(match.state.lineScore[2].homeStatus, 'complete');
+  assert.equal(match.state.hits[0], 0);
+  assertRunTotals(match.state);
 });
 
 test('arcade specials consume a bounded meter and historical mode ignores powers', () => {
@@ -198,6 +232,10 @@ test('reset preserves state identity and finite input guards protect ball coordi
   assert.equal(state.atBat, 0);
   assert.equal(state.phase, 'ready');
   assert.deepEqual(state.score, [0, 0]);
+  assert.deepEqual(state.hits, [0, 0]);
+  assert.deepEqual(state.errors, [0, 0]);
+  assert.equal(state.lineScore.length, 3);
+  assertRunTotals(state);
 });
 
 test('loaded-base plays conserve runners across hits, catches, and force outs', () => {
@@ -213,9 +251,88 @@ test('loaded-base plays conserve runners across hits, catches, and force outs', 
     const accountedFor = s.bases.filter(Boolean).length + s.score[1] + s.outs;
     assert.equal(accountedFor, 4, `seed ${seed}, ${JSON.stringify(s.lastPlay)}`);
     assert.ok(s.outs >= 0 && s.outs <= 3);
+    assertRunTotals(s);
     outcomes.add(s.lastPlay.type);
   }
   assert.ok(outcomes.has('hit'));
   assert.ok(outcomes.has('groundout'));
   assert.ok(outcomes.has('flyout'));
+});
+
+test('per-inning runs and hit totals remain consistent through a full extra-inning game', () => {
+  const match = createMatch({ seed: 2 });
+  const countedHits = [0, 0];
+  let previousPlay = null;
+  const inspect = () => {
+    const s = match.state;
+    if (s.lastPlay !== previousPlay) {
+      if (['hit', 'home-run'].includes(s.lastPlay?.type)) countedHits[s.battingTeam === 'home' ? 0 : 1]++;
+      previousPlay = s.lastPlay;
+    }
+    assertRunTotals(s);
+    assert.deepEqual(s.hits, countedHits);
+    assert.deepEqual(s.errors, [0, 0]);
+  };
+  runUntil(match, s => s.phase === 'end', m => { inspect(); playBothWays(m); });
+  inspect();
+  assert.ok(match.state.inning > 3);
+  assert.equal(match.state.lineScore.length, match.state.inning);
+  assert.ok(match.state.lineScore.every(line => line.awayStatus === 'complete' && line.homeStatus === 'complete'));
+});
+
+test('a trailing home team completes the last bottom half instead of showing an unplayed X', () => {
+  const match = createMatch({ seed: 2 });
+  runUntil(match, s => s.half === 'bottom', pitchAtCentre);
+  setBottomThird(match, [0, 1]);
+  Object.assign(match.state, { outs: 2, strikes: 2 });
+  runUntil(match, s => s.phase === 'end');
+  assert.equal(match.state.winner, 'away');
+  assert.equal(match.state.half, 'bottom');
+  assert.equal(match.state.inning, 3);
+  assert.deepEqual(match.state.score, [0, 1]);
+  assert.deepEqual(match.state.lineScore[2], { inning: 3, home: 0, away: 0, homeStatus: 'complete', awayStatus: 'complete' });
+  assertRunTotals(match.state);
+});
+
+test('non-homer walk-offs stop crediting runs at the winning run', () => {
+  const match = createMatch({ seed: 1, ruleset: 'arcade' });
+  runUntil(match, s => s.half === 'bottom', pitchAtCentre);
+  setBottomThird(match);
+  match.state.bases = [true, true, true];
+  let runnersCompleted = 0;
+  runUntil(match, s => s.phase === 'end', m => {
+    const s = m.state;
+    if (s.phase === 'pitch' && s.pitch.progress >= 0.8) {
+      m.input('swing', { aimX: s.pitch.aimX, aimY: s.pitch.aimY, special: true });
+    }
+    if (s.phase === 'live') m.input('advance');
+    runnersCompleted = Math.max(runnersCompleted, s.runners.filter(r => r.scored).length);
+  });
+  assert.ok(runnersCompleted > 1); // The simplified runner animation can finish later runners.
+  assert.equal(match.state.lastPlay.type, 'hit');
+  assert.equal(match.state.lastPlay.runs, 1);
+  assert.deepEqual(match.state.score, [1, 0]);
+  assert.equal(match.state.lineScore[2].home, 1);
+  assert.equal(match.state.hits[0], 1);
+  assertRunTotals(match.state);
+});
+
+test('walk-off home runs credit every runner and one hit', () => {
+  const match = createMatch({ seed: 2, ruleset: 'arcade' });
+  runUntil(match, s => s.half === 'bottom', pitchAtCentre);
+  setBottomThird(match);
+  match.state.bases = [true, true, true];
+  runUntil(match, s => s.phase === 'end', m => {
+    const s = m.state;
+    if (s.phase === 'pitch' && s.pitch.progress >= 0.8) {
+      m.input('swing', { aimX: s.pitch.aimX, aimY: s.pitch.aimY, special: true });
+    }
+  });
+  assert.equal(match.state.lastPlay.type, 'home-run');
+  assert.equal(match.state.lastPlay.runs, 4);
+  assert.deepEqual(match.state.score, [4, 0]);
+  assert.equal(match.state.lineScore[2].home, 4);
+  assert.equal(match.state.lineScore[2].homeStatus, 'complete');
+  assert.equal(match.state.hits[0], 1);
+  assertRunTotals(match.state);
 });

@@ -177,14 +177,15 @@ export function createStadium(scene) {
   const board=mesh(boardRoot,new THREE.PlaneGeometry(21.8,12.5),new THREE.MeshBasicMaterial({map:boardTexture}),0,.1,.49);board.castShadow=false;
   let previousBoard='';
   function updateScoreboard(state={}) {
-    const signature=JSON.stringify([state.score,state.inning,state.half,state.balls,state.strikes,state.outs]);if(signature===previousBoard)return;previousBoard=signature;
+    const signature=JSON.stringify([state.score,state.hits,state.errors,state.lineScore,state.inning,state.half,state.balls,state.strikes,state.outs]);if(signature===previousBoard)return;previousBoard=signature;
     const c=boardCtx,w=1400;c.fillStyle='#15362e';c.fillRect(0,0,w,800);c.strokeStyle='#b5b18a';c.lineWidth=3;
     c.fillStyle='#eadfba';c.textAlign='center';c.font='bold 60px Georgia';c.fillText('PENNANT SUMMER',700,82);
     c.font='22px sans-serif';c.fillText('PHILADELPHIA  •  1963',700,122);
     c.beginPath();c.moveTo(55,153);c.lineTo(1345,153);c.stroke();
-    c.font='bold 29px monospace';for(let i=0;i<9;i++)c.fillText(String(i+1),380+i*94,208);c.fillText('R',1252,208);
+    const firstInning=Math.max(1,(state.inning||1)-8);
+    c.font='bold 29px monospace';for(let i=0;i<9;i++)c.fillText(String(firstInning+i),330+i*78,208);for(const[label,x]of[['R',1080],['H',1190],['E',1300]])c.fillText(label,x,208);
     const score=state.score||[0,0];
-    for(let r=0;r<2;r++){const y=298+r*130;c.textAlign='left';c.font='bold 76px Georgia';c.fillText(r?'PHI':'HOU',57,y);c.textAlign='center';c.font='bold 65px monospace';for(let i=0;i<9;i++)c.fillText('·',380+i*94,y);c.fillText(String(r?score[0]:score[1]),1252,y);}
+    for(let r=0;r<2;r++){const y=298+r*130,side=r?'home':'away',teamIndex=r?0:1;c.textAlign='left';c.font='bold 76px Georgia';c.fillText(r?'PHI':'HOU',57,y);c.textAlign='center';c.font='bold 57px monospace';for(let i=0;i<9;i++){const inning=state.lineScore?.find(entry=>entry.inning===firstInning+i),value=inning?.[side],status=inning?.[`${side}Status`];c.fillText(status==='not-needed'?'×':Number.isFinite(value)?String(value):'·',330+i*78,y);}for(const[value,x]of[[score[teamIndex],1080],[state.hits?.[teamIndex],1190],[state.errors?.[teamIndex],1300]])c.fillText(Number.isFinite(value)?String(value):'·',x,y);}
     c.beginPath();c.moveTo(55,468);c.lineTo(1345,468);c.stroke();
     c.font='30px sans-serif';for(const [label,x] of [['BALL',260],['STRIKE',700],['OUT',1140]])c.fillText(label,x,542);
     c.font='bold 83px monospace';for(const [value,x] of [[state.balls||0,260],[state.strikes||0,700],[state.outs||0,1140]])c.fillText(String(value),x,645);

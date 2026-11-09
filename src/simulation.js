@@ -52,6 +52,17 @@ function runnerPosition(progress) {
   };
 }
 
+/**
+ * Live scoreboard contract (simulated results only, never historical records):
+ * - score, hits, errors: [home total, away total]. Errors remain zero until
+ *   fielding errors are implemented; walks and fielder's choices are not hits.
+ * - lineScore: one {inning, home, away, homeStatus, awayStatus} per inning.
+ *   Runs are null before a half starts, then integers (including scoreless 0).
+ *   Status is pending | active | complete | not-needed. Render not-needed as
+ *   X, pending as a blank/dash, and all numeric values literally.
+ * - Three scheduled entries exist immediately; tied games append extra innings.
+ *   inning/half retain the final half actually played when phase becomes end.
+ */
 export function createMatch(options = {}) {
   const state = {};
   let config;
@@ -66,6 +77,41 @@ export function createMatch(options = {}) {
   let queuedThrow = null;
   let movement = { x: 0, z: 0, until: -1 };
   let lineup = { home: 0, away: 0 };
+
+  function emptyLine(inning) {
+    return { inning, home: null, away: null, homeStatus: 'pending', awayStatus: 'pending' };
+  }
+
+  function currentLine() {
+    while (state.lineScore.length < state.inning) state.lineScore.push(emptyLine(state.lineScore.length + 1));
+    return state.lineScore[state.inning - 1];
+  }
+
+  function beginHalf() {
+    const line = currentLine();
+    if (line[state.battingTeam] === null) line[state.battingTeam] = 0;
+    line[`${state.battingTeam}Status`] = 'active';
+  }
+
+  function finishHalf() {
+    const team = state.half === 'top' ? 'away' : 'home';
+    currentLine()[`${team}Status`] = 'complete';
+  }
+
+  function creditRuns(runs, homeRun = false) {
+    let credited = Math.max(0, Math.floor(runs));
+    // A non-homer walk-off stops at the winning run. Out-of-park home runs
+    // credit every entitled runner (OBR 7.01, regulation-game completion).
+    // https://content.mlb.com/documents/2/2/4/305750224/2019_Official_Baseball_Rules_FINAL_.pdf
+    if (!homeRun && state.half === 'bottom' && state.inning >= state.scheduledInnings) {
+      const neededToWin = state.score[1] - state.score[0] + 1;
+      if (neededToWin > 0) credited = Math.min(credited, neededToWin);
+    }
+    const line = currentLine();
+    line[state.battingTeam] = (line[state.battingTeam] ?? 0) + credited;
+    state.score[state.battingTeam === 'home' ? 0 : 1] += credited;
+    return credited;
+  }
 
   function updateTeams() {
     state.battingTeam = state.half === 'top' ? 'away' : 'home';
@@ -119,6 +165,7 @@ export function createMatch(options = {}) {
     state.phaseTime = 0;
     readyTime = 0;
     updateTeams();
+    beginHalf();
     createPlayers();
     state.message = state.isPlayerBatting ? 'At the plate — watch the release, then swing.' : 'Ray Culp on the mound — choose a pitch.';
     if (!state.isPlayerBatting && state.pitchingTeam !== 'home') state.message = 'On the mound — choose a pitch.';
@@ -136,7 +183,9 @@ export function createMatch(options = {}) {
     for (const key of Object.keys(state)) delete state[key];
     Object.assign(state, {
       phase: 'ready', phaseTime: 0, inning: 1, half: 'top', scheduledInnings: 3,
-      score: [0, 0], hits: [0, 0], balls: 0, strikes: 0, outs: 0,
+      score: [0, 0], hits: [0, 0], errors: [0, 0],
+      lineScore: Array.from({ length: 3 }, (_, i) => emptyLine(i + 1)),
+      balls: 0, strikes: 0, outs: 0,
       ruleset: config.ruleset, playerTeam: config.team, seed: config.seed,
       ball: null, pitch: null, throw: null, players: [], runners: [],
       selectedFielderId: null, message: '', bases: [false, false, false], atBat: 0,
@@ -158,6 +207,8 @@ export function createMatch(options = {}) {
   }
 
   function endMatch(message) {
+    finishHalf();
+    if (state.half === 'top') currentLine().homeStatus = 'not-needed';
     state.phase = 'end';
     state.phaseTime = 0;
     state.winner = state.score[0] > state.score[1] ? 'home' : 'away';
@@ -180,6 +231,7 @@ export function createMatch(options = {}) {
       return;
     }
     if (state.outs >= 3) {
+      finishHalf();
       if (state.inning >= state.scheduledInnings && (
         (state.half === 'top' && state.score[0] > state.score[1]) ||
         (state.half === 'bottom' && state.score[0] !== state.score[1]))) {
@@ -202,9 +254,9 @@ export function createMatch(options = {}) {
       state.balls++;
       if (state.balls === 4) {
         const [first, second, third] = state.bases;
-        if (first && second && third) state.score[state.battingTeam === 'home' ? 0 : 1]++;
+        const runs = first && second && third ? creditRuns(1) : 0;
         state.bases = [true, first || second, (first && second) || third];
-        state.lastPlay = { type: 'walk', runs: first && second && third ? 1 : 0 };
+        state.lastPlay = { type: 'walk', runs };
         stageResult('Ball four — take your base.', advanceAtBat);
       } else stageResult(`Ball ${state.balls}.`, preparePitch, 0.62);
     } else if (result === 'foul') {
@@ -420,14 +472,13 @@ export function createMatch(options = {}) {
 
   function resolvePlay(label = live?.label || 'Safe!') {
     if (!live) return;
-    const runs = live.thirdForce ? 0 : live.runs;
+    const runs = creditRuns(live.thirdForce ? 0 : live.runs, live.label === 'Home run!');
     const bases = [false, false, false];
     for (const runner of state.runners) if (!runner.out && !runner.scored && runner.progress >= 0.99) {
       const base = clamp(Math.round(runner.progress), 1, 3);
       bases[base - 1] = true;
     }
     state.bases = bases;
-    state.score[state.battingTeam === 'home' ? 0 : 1] += runs;
     const batter = state.runners.find(r => r.fromBase === 0);
     const hit = live.hit && !batter?.out && live.totalOuts === 0;
     if (hit) state.hits[state.battingTeam === 'home' ? 0 : 1]++;

@@ -12,6 +12,7 @@
     "art:doctor": "node scripts/art-doctor.js",
     "package:itch": "node scripts/package-itch.js",
     "qa:browser": "node scripts/browser-qa.mjs",
+    "qa:visual": "node scripts/browser-qa-visual.mjs",
     "release:check": "node scripts/release-gate.js"
   },
   "engines": {

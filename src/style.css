@@ -10,3 +10,6 @@
 /* Keep the rules label inside the broadcast plate at every aspect ratio. */
 #rules-label{writing-mode:horizontal-tb;display:flex;align-items:center;justify-content:center;width:70px;padding:7px;font-size:8px;letter-spacing:.7px;flex-shrink:0}
 @media(max-width:500px){#rules-label{width:61px;padding:5px;font-size:7px;letter-spacing:.3px}.count{padding-inline:8px}}
+
+/* Final box score preserves full extra-inning results on narrow screens. */
+#final-panel{width:min(560px,92vw);max-height:calc(100dvh - 24px);overflow:auto}.line-score-scroll{overflow-x:auto;margin:16px 0 6px;border-block:1px solid #9e563b55}#final-line-score{border-collapse:collapse;min-width:100%;font:700 13px/1.4 system-ui;white-space:nowrap}#final-line-score th,#final-line-score td{padding:9px 10px;text-align:center}#final-line-score th:first-child{text-align:left}#final-line-score thead{color:#836043;font-size:10px}#final-line-score tbody tr+tr{border-top:1px solid #9e563b33}#final-line-score .total{background:#9e563b0e}#final-panel .score-note{font:10px/1.5 system-ui;color:#6d6d50;margin:8px 0 14px}

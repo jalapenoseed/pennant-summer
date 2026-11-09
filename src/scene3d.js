@@ -55,6 +55,7 @@ export function createScene(canvas) {
   const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
   renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,window.innerWidth<900?1.25:1.5));
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate=false;
   renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;
   const scene=new THREE.Scene();scene.background=new THREE.Color('#83bed5');scene.fog=new THREE.Fog('#9bc6d1',135,340);
   const camera=new THREE.PerspectiveCamera(49,1,.08,600);
@@ -76,16 +77,20 @@ export function createScene(canvas) {
   const trailGeometry=new THREE.BufferGeometry();trailGeometry.setAttribute('position',new THREE.BufferAttribute(trailPositions,3));
   const trail=new THREE.Line(trailGeometry,new THREE.LineBasicMaterial({color:'#ffd26b',transparent:true,opacity:.8}));trail.frustumCulled=false;scene.add(trail);
   let trailHistory=[];
-  let width=canvas.clientWidth||1280,height=canvas.clientHeight||720,time=0,cameraMode='plate',disposed=false;
+  let width=canvas.clientWidth||1280,height=canvas.clientHeight||720,time=0,cameraMode='plate',cameraCutPending=true,disposed=false;
   let lastState={},activePlayerCount=0;
+  const renderCallTimes=[];let renderCallTotal=0,renderCallLast=0,renderCallMaximum=0,renderSamples=0;
+  let frameInvalidated=true,lastPausedFingerprint='',skippedUnchangedFrames=0,shadowAge=0,shadowUpdates=0;
   const targetPosition=new THREE.Vector3(),targetLook=new THREE.Vector3(),lookAt=new THREE.Vector3(0,1.2,23),projected=new THREE.Vector3();
   camera.position.set(-1.75,3.0,-7.0);camera.lookAt(lookAt);
   const aliases={pitching:'plate',pitch:'plate',batting:'plate',broadcast:'plate',plate:'plate',fielding:'field',field:'field',overview:'overview',park:'overview',orbit:'overview',hero:'plate'};
 
-  function setCamera(name){cameraMode=aliases[name]||'plate';}
-  function resize(w,h){width=Math.max(1,w||canvas.clientWidth||1280);height=Math.max(1,h||canvas.clientHeight||720);renderer.setSize(width,height,false);camera.aspect=width/height;camera.updateProjectionMatrix();}
+  function setCamera(name){const next=aliases[name]||'plate';if(next!==cameraMode){cameraMode=next;cameraCutPending=true;frameInvalidated=true;}}
+  function resize(w,h){width=Math.max(1,w||canvas.clientWidth||1280);height=Math.max(1,h||canvas.clientHeight||720);renderer.setSize(width,height,false);camera.aspect=width/height;camera.updateProjectionMatrix();frameInvalidated=true;}
   function update(state={},dt=1/60) {
-    if(disposed)return;dt=Math.min(Math.max(Number.isFinite(dt)?dt:1/60,0),.1);time+=dt;lastState=state;
+    if(disposed)return;dt=Math.min(Math.max(Number.isFinite(dt)?dt:1/60,0),.1);
+    if(dt===0){const fingerprint=JSON.stringify([state.phase,state.ruleset,state.inning,state.half,state.score,state.hits,state.errors,state.lineScore,state.balls,state.strikes,state.outs,state.ball,state.pitch?.special,state.specialActive,state.selectedFielderId,state.players]);if(!frameInvalidated&&!cameraCutPending&&fingerprint===lastPausedFingerprint){skippedUnchangedFrames++;return;}lastPausedFingerprint=fingerprint;}else lastPausedFingerprint='';
+    time+=dt;lastState=state;
     const data=Array.isArray(state.players)&&state.players.length?state.players:DEFAULT_PLAYERS;
     const seen=new Set();activePlayerCount=data.length;
     for(const p of data) {
@@ -128,12 +133,19 @@ export function createScene(canvas) {
       // release point and urban outfield. No television UI is baked into the scene.
       targetPosition.set(-1.75,3.0,-7.0);targetLook.set(0,1.25,20);camera.fov=40;
     }
-    const ease=1-Math.exp(-dt*6.5);camera.position.lerp(targetPosition,ease);lookAt.lerp(targetLook,ease);camera.lookAt(lookAt);camera.updateProjectionMatrix();
+    const ease=cameraCutPending?1:1-Math.exp(-dt*6.5);camera.position.lerp(targetPosition,ease);lookAt.lerp(targetLook,ease);camera.lookAt(lookAt);camera.updateProjectionMatrix();cameraCutPending=false;
     stadium.update(state,time);
+    // The sun and architecture are static. Refresh quiet shadows at 5 Hz;
+    // live baseball retains one shadow update per submitted frame.
+    shadowAge+=dt;const moving=['pitch','live','throw'].includes(state.phase)||data.some(p=>['run','windup','pitch','swing','throw'].includes(p.action));
+    if(frameInvalidated||shadowUpdates===0||moving||shadowAge>=.2){renderer.shadowMap.needsUpdate=true;shadowAge=0;shadowUpdates++;}
+    const renderStarted=performance.now();
     renderer.render(scene,camera);
+    frameInvalidated=false;
+    renderCallLast=performance.now()-renderStarted;renderSamples++;renderCallMaximum=Math.max(renderCallMaximum,renderCallLast);renderCallTimes.push(renderCallLast);renderCallTotal+=renderCallLast;if(renderCallTimes.length>120)renderCallTotal-=renderCallTimes.shift();
   }
   function projectPoint(point){projected.set(point.x||0,point.y||0,point.z||0);projected.project(camera);return{x:(projected.x*.5+.5)*width,y:(-.5*projected.y+.5)*height,visible:projected.z>-1&&projected.z<1&&Math.abs(projected.x)<1&&Math.abs(projected.y)<1};}
-  function getStats(){const i=renderer.info;return{renderer:'Three.js',revision:THREE.REVISION,drawCalls:i.render.calls,triangles:i.render.triangles,geometries:i.memory.geometries,textures:i.memory.textures,players:activePlayerCount,allocatedPlayers:players.size,crowd:stadium.crowdCount,camera:cameraMode,width,height,pixelRatio:renderer.getPixelRatio(),shadowMapSize:sun.shadow.mapSize.x};}
+  function getStats(){const i=renderer.info;return{renderer:'Three.js',revision:THREE.REVISION,drawCalls:i.render.calls,triangles:i.render.triangles,geometries:i.memory.geometries,textures:i.memory.textures,players:activePlayerCount,allocatedPlayers:players.size,crowd:stadium.crowdCount,camera:cameraMode,width,height,pixelRatio:renderer.getPixelRatio(),shadowMapSize:sun.shadow.mapSize.x,shadowUpdates,skippedUnchangedFrames,renderCallTiming:{lastMs:renderCallLast,meanMs:renderCallTimes.length?renderCallTotal/renderCallTimes.length:0,maxMs:renderCallMaximum,samples:renderSamples,windowSamples:renderCallTimes.length,method:'Synchronous renderer.render wall time; excludes asynchronous GPU completion. Not FPS.'}};}
   function dispose(){if(disposed)return;disposed=true;for(const model of players.values())model.dispose();const geometries=new Set(),mats=new Set(),textures=new Set();scene.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.material)for(const m of Array.isArray(o.material)?o.material:[o.material])mats.add(m);});for(const kit of Object.values(materials)){if(Array.isArray(kit))for(const m of kit)mats.add(m);else if(kit?.isMaterial)mats.add(kit);else for(const m of Object.values(kit))if(m?.isMaterial)mats.add(m);}for(const m of mats)for(const value of Object.values(m))if(value?.isTexture)textures.add(value);for(const g of geometries)g.dispose();for(const m of mats)m.dispose();for(const t of textures)t.dispose();renderer.dispose();players.clear();}
   resize(width,height);
   return{update,resize,setCamera,projectPoint,getStats,dispose};
