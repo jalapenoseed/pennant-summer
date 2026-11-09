@@ -1,0 +1,76 @@
+# Pennant Summer — independent art direction gate
+
+Review owner: Art direction agent. Scope: visual quality, readability and correspondence to the selected concept. Reference inspected: `art/references/concept-board.png` and GDD sections 7 and 11. This document does not certify gameplay, historical sourcing, performance or licensing.
+
+## Current disposition
+
+**Target approved; implementation review pending.** The concept board is a production target, not a screenshot of achieved geometry. A successful renderer, passing simulation tests or a functioning camera cannot by itself pass this gate. A primitive 3D blockout is useful engineering work and must be labeled as such. It does not resolve the user's rejection of crude graphics.
+
+No actual rendered 3D implementation has been inspected for this review yet. Do not describe the following criteria as completed work until the review log records actual captures, findings and retest evidence.
+
+## What makes the target work
+
+The hero panel combines a low baseball camera, adult athletic players, a clear white ball, warm wood and leather, green steel decks with visible depth, a brick urban skyline and a bright blue sky. Its vintage identity comes from the architecture, clothing, equipment and typography. It does not depend on a sepia overlay, a low-resolution filter or artificially blurred gameplay.
+
+Use the cream, red, green, navy and sky-blue palette from the GDD as a starting point. Turf needs a lighter value than steelwork; dirt needs a warmer value than uniforms; the ball must contrast against both turf and stands. Strong silhouettes and deliberate color grouping matter more than reproducing every painterly detail in the illustration.
+
+The board's jersey numbers, field distances, scoreboard totals and incidental text are unapproved generated details. Do not copy them as historical data. The park is a historically inspired interpretation until sourced geometry is locked. Its main scoreboard should follow the GDD's electric-board direction; menu scorecards may borrow manual-board typography.
+
+## Acceptance criteria
+
+Every critical row must pass on actual gameplay views. A “partial” result remains open and cannot be counted as a pass.
+
+| Area | Pass condition | Fails the gate |
+|---|---|---|
+| Spatial scene | Field, actors, park and cameras share a coherent 3D world. Perspective, depth, occlusion and directional lighting agree as the camera changes. Contact shadows or an equivalent grounding treatment prevent floating feet and props. | A flat canvas scene, billboard characters used as the only principal actors, or a flat field surrounded by decorative rectangles presented as finished 3D art. |
+| Principal players | At batting/pitching distance, the player reads as an adult baseball athlete: torso, shoulder line, pelvis, elbows, knees, hands and cleated feet; readable cap brim; uniform sleeves, belt and socks; appropriately held glove or bat. Moderately enlarged head/hands are acceptable when the body still reads as adult. | Unmodified capsules, cylinders or boxes as final principal bodies; toddler proportions; floating glove/bat; identical stiff poses for every action. Procedural construction is allowed, but primitive origin must not dominate the silhouette. |
+| Expression and pose | Ready stance, pitching windup/release, swing/follow-through and fielding stance use distinct balanced body poses. At close range, brows, nose/jaw and cap create a deliberate face rather than an empty sphere. | Static mannequin moving along a path; no weight transfer; bat not connected to the hands; windup unrelated to release. |
+| Equipment | Wood bat has a taper, barrel and handle; glove has a readable pocket/fingers silhouette; baseball is light and distinct; catcher equipment reads as protective gear. Leather, wood, cloth and painted metal differ in color/roughness or authored surface detail. | Same shiny plastic material on every asset, bat rendered as an untapered stick at hero distance, glove rendered as an anonymous sphere, modern product marks or unreviewed sponsor textures. |
+| Field | Home plate, foul lines, mound, infield dirt, bases and playable outfield form one legible diamond. Bases belong to the field geometry and remain readable when the camera changes. Surface variation is restrained and coherent with scale. | Disconnected bases, arbitrary white lines, perfect toy-sized square turf, geometry clipping through the mound, grass pattern so noisy that ball tracking is difficult. |
+| Urban park | At least three legible depth layers: playing enclosure; occupied seating/green structural decks; brick city massing or upper structures beyond. Architecture has supports, fascia and vertical breaks rather than an undifferentiated wall. Electric-board treatment and clock reinforce the selected direction. | Empty arena, repeating bare cubes as final architecture, crowd colors pasted onto a flat wall without seating depth, roof or supports intersecting gameplay cameras. |
+| Color and light | Saturated but controlled afternoon light, warm dirt/leather, cool green structure, cream uniforms, sky-blue background. Key forms keep readable light and shadow sides. Color grouping survives mobile reduction. | Flat unlit colors across the whole scene; muddy sepia treatment; aggressive bloom/CRT effects; black shadow swallowing players; excessive exposure erasing ball/uniforms. |
+| Batting camera | Low plate view gives an unobscured release point and visible strike region. Batter/catcher frame the action without blocking the pitch path. Aim marker and ball remain separable. | Pitcher microscopic against a wall; batter obscures release; plate/strike region clipped by HUD; wide angle distortion dominating the hero view. |
+| Pitching camera | User can see target, pitcher action and intended travel. Direction remains consistent with controls. A shared plate view is acceptable if it serves both actions clearly. | Camera jumps to an unrelated axis without orientation feedback, unclear active side, or target hidden behind the player. |
+| Fielding camera | Contact transitions to an elevated view that contains the ball, active fielder and relevant base/runner decision. A ball-ground marker aids depth; selected actor has shape/icon feedback, not color alone. | Ball exits frame during a live decision; arbitrary full-field zoom makes actors unreadable; cuts reverse movement input; player cannot tell ball height from ground location. |
+| HUD | Score, inning/half, outs, count, occupied bases, ruleset and active actor are readable without zoom. Vintage lettering is used sparingly around clear numerals and labels. Control prompts match current action. | Ornamental overlay overwhelms play; unlabelled lights; inaccurate base occupancy; illegible red-on-green text; debugging text presented as final broadcast graphics. |
+| Mobile landscape | At a representative 844×390 CSS viewport, essential play and HUD are in frame; touch targets are at least 48 CSS pixels, safe-area aware and outside the main pitch corridor. No horizontal page scrolling or clipped action controls. | Desktop scene simply cropped into a narrow viewport; buttons overlap release/strike region; text too small to read; selected fielder hidden by controls. |
+| Arcade effect | A short, intentional effect clarifies the ability, preserves a visible ball core and ends cleanly. Historical mode has no special trail. Reduced-motion option removes camera shake/dramatic cuts. | Full-screen glow hides pitch timing, unexplained persistent effects, superpower graphics appear in Historical mode, motion required for legibility. |
+
+## Evidence required for each review round
+
+Record the build/commit and capture size. Captures must come from the actual running game, not from a concept render, editing overlay or separately assembled mockup.
+
+1. Desktop batting view during a pitch, with HUD and principal player visible.
+2. Desktop pitching windup/release and a close-enough player view to judge anatomy, kit and prop attachment.
+3. Live ball-in-play fielding view, including the selected defender, ball-ground marker and a meaningful runner/base decision.
+4. Mobile landscape batting and fielding views at 844×390 CSS pixels, with touch controls visible.
+5. A short motion capture or frame sequence spanning release, contact and camera transition. Still images cannot prove animation, ball tracking or control orientation.
+6. Historical/Arcade comparison of the same action to verify that the effect is optional and readable.
+
+A park overview is useful supporting evidence, but cannot substitute for the gameplay camera captures. Performance and baseball rules need their own reviewers; an attractive screenshot cannot certify a playable inning.
+
+## Build–review–fix contract
+
+The rendering owner implements the scene; this reviewer assesses captures independently. Report defects as observable issues with a specific view, severity and corrective direction. Fixes return to the implementation owner, followed by a new capture of the same case. A feature author must not mark their own visual milestone approved.
+
+- **Critical:** breaks the selected identity or blocks live play readability; includes principal mannequin characters, absent park depth, hidden ball or unusable mobile controls. Blocks art acceptance.
+- **Major:** conspicuous quality defect in a principal view; includes disconnected equipment, incoherent material scale, clipping, poor camera composition or unreadable HUD. Blocks art acceptance until fixed or explicitly scoped into an honestly labeled engineering build.
+- **Minor:** polish that does not change identity or decisions; includes small crowd repetition, distant facade variation or subtle surface seams. Can remain in a prototype with a recorded follow-up.
+
+Review each round in this order: whole-scene first impression; hero player silhouette; ball and field readability; park/material coherence; HUD/mobile; motion. This prevents spending a round polishing signage while the principal actors remain unacceptable.
+
+## Immediate production priorities
+
+1. Establish one convincing batting/pitching hero view using the final camera scale. If the principal character is visibly a mannequin, improve its silhouette and pose before adding further scene decoration.
+2. Build the urban park in visible depth layers, then tune lighting and a deliberately limited material palette. Use small repeated crowd geometry with color families; avoid single-color empty stands.
+3. Add posed action states and coherent prop attachment. The ball must visibly leave the hand and bat contact must occur near the actual bat.
+4. Make elevated fielding and mobile controls readable, then tune the broadcast HUD and optional effects.
+
+Do not substitute generated concept imagery for runtime assets or report art generation, rigging or historical accuracy that has not happened. Original procedural geometry can be an effective prototype route, provided it meets the same visible standard.
+
+## Review log
+
+| Round | Evidence inspected | Result | Required next action |
+|---|---|---|---|
+| Direction baseline | GDD v0.1 sections 7/11 and selected concept board | Target accepted; actual 3D render unreviewed | Renderer owner supplies actual desktop/mobile gameplay captures and a motion sequence. |
+

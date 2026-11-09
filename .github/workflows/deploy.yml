@@ -1,7 +1,7 @@
 name: Test, build and deploy to itch
 on:
   push:
-    branches: [main]
+    branches: [main, "work/**"]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -12,7 +12,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
     steps:
@@ -22,18 +22,39 @@ jobs:
           node-version: '22'
       - run: npm test
       - run: npm run package:itch
+      - name: Install browser test dependency
+        run: npm install --no-save --package-lock=false playwright@1.62.1
+      - name: Install official Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Start local preview server
+        run: npm run preview > "$RUNNER_TEMP/pennant-server.log" 2>&1 &
+      - name: Test actual desktop and mobile rendering
+        env:
+          QA_LOG_PREVIEW: "1"
+          QA_LOG_REPORT: "1"
+        run: npm run qa:browser
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-qa-evidence
+          path: test-results/browser-qa
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
           name: pennant-summer-html5
           path: releases/pennant-summer-html5.zip
           if-no-files-found: error
+      - name: Check independent release approval
+        id: release
+        continue-on-error: true
+        run: npm run release:check
       - name: Push tested build to itch
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && env.BUTLER_API_KEY != ''
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && env.BUTLER_API_KEY != '' && steps.release.outcome == 'success'
         run: |
           curl --fail --location --retry 2 --output "$RUNNER_TEMP/butler.zip" https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default
           unzip -q "$RUNNER_TEMP/butler.zip" -d "$RUNNER_TEMP/butler"
           chmod +x "$RUNNER_TEMP/butler/butler"
-          "$RUNNER_TEMP/butler/butler" push dist jalapenoseed/pennant-summer:html5 --userversion "0.2.0-${GITHUB_SHA:0:7}"
+          "$RUNNER_TEMP/butler/butler" push dist jalapenoseed/pennant-summer:html5 --userversion "0.3.0-dev-${GITHUB_SHA:0:7}"
       - name: Explain deployment status
         if: env.BUTLER_API_KEY == ''
         run: echo "Build passed. Automatic itch upload waits for repository secret BUTLER_API_KEY. Download the HTML5 artifact for manual upload."

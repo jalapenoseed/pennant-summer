@@ -1,0 +1,225 @@
+#!/usr/bin/env node
+/**
+ * Real-browser smoke evidence. Run against a running local build:
+ *   QA_BROWSER_PATH=/path/to/chrome node scripts/browser-qa.mjs
+ * Optional: QA_BASE_URL, QA_OUTPUT_DIR, PLAYWRIGHT_MODULE.
+ * The app's explicit ?qa=1 hook exposes state for assertions; inputs use DOM events.
+ */
+import { mkdir, writeFile, stat, readFile, readdir } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createHash } from 'node:crypto';
+
+const outputDir = resolve(process.env.QA_OUTPUT_DIR || 'test-results/browser-qa');
+const logProofNames = new Set(['desktop-title', 'desktop-houston-batting', 'desktop-fielding', 'mobile-landscape-historical-play']);
+const baseURL = new URL(process.env.QA_BASE_URL || 'http://127.0.0.1:5173/');
+baseURL.searchParams.set('qa', '1');
+const report = {
+  startedAt: new Date().toISOString(), url: baseURL.href, status: 'running',
+  browser: null, checks: [], contexts: [], blockers: [], localSourceHashes: {},
+  limits: ['Viewport emulation is not a physical iPhone test.', 'This smoke suite does not certify a complete three-inning match or final visual quality.'],
+};
+await mkdir(outputDir, { recursive: true });
+for (const name of ['index.html', ...(await readdir('src', { recursive: true })).filter(p => /\.(js|css)$/.test(p)).map(p => 'src/' + p)]) {
+  try { report.localSourceHashes[name] = createHash('sha256').update(await readFile(name)).digest('hex'); } catch {}
+}
+let browser;
+function check(name, pass, detail) {
+  report.checks.push({ name, pass: Boolean(pass), ...(detail === undefined ? {} : { detail }) });
+}
+async function save() {
+  report.completedAt = new Date().toISOString();
+  report.status = report.blockers.length ? 'blocked' : report.checks.some(c => !c.pass) ? 'failed' : 'passed';
+  await writeFile(resolve(outputDir, 'report.json'), JSON.stringify(report, null, 2) + '\n');
+  console.log(JSON.stringify({ status: report.status, checks: report.checks.length, failed: report.checks.filter(c => !c.pass).map(c => c.name), report: resolve(outputDir, 'report.json'), blockers: report.blockers.map(b => ({ stage: b.stage, reason: b.message.includes('socket() failed: Operation not permitted') ? 'Host denies Chrome socket syscall.' : b.message.split('\n')[0] })) }));
+  if (process.env.QA_LOG_REPORT === '1') {
+    console.log('PENNANT_QA_REPORT_BEGIN');
+    console.log(JSON.stringify(report, null, 2));
+    console.log('PENNANT_QA_REPORT_END');
+  }
+  process.exitCode = report.status === 'passed' ? 0 : 1;
+}
+async function playwright() {
+  const explicit = process.env.PLAYWRIGHT_MODULE;
+  if (explicit) return import(pathToFileURL(resolve(explicit)).href);
+  try { return await import('playwright'); } catch (e) {
+    if (!process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES) throw e;
+    return import(pathToFileURL(resolve(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES, 'playwright/index.mjs')).href);
+  }
+}
+async function snap(page, record, name) {
+  const path = resolve(outputDir, name + '.png');
+  await page.screenshot({ path, fullPage: true });
+  const file = await stat(path);
+  const renderer = await page.evaluate(() => window.__pennant?.scene?.getStats?.() || null);
+  const evidence = { name, path, bytes: file.size, renderer };
+  record.screenshots.push(evidence);
+  check(name + ' screenshot written', file.size > 1000, file.size);
+  if (process.env.QA_LOG_PREVIEW === '1' && logProofNames.has(name)) {
+    // This opt-in is only for our authored game UI on the private review CI run.
+    // Keep the ordinary PNG and a JPEG copy as artifacts, and hash every log proof.
+    const jpegPath = resolve(outputDir, name + '.jpg');
+    const jpeg = await page.screenshot({ path: jpegPath, type: 'jpeg', quality: 68, fullPage: true });
+    const encoded = jpeg.toString('base64');
+    const chunks = encoded.match(/.{1,46000}/g) || [];
+    const sha256 = createHash('sha256').update(jpeg).digest('hex');
+    evidence.logProof = { path: jpegPath, bytes: jpeg.length, sha256, chunks: chunks.length };
+    console.log(`PENNANT_QA_JPEG_BEGIN ${name} ${sha256} ${jpeg.length} ${chunks.length}`);
+    chunks.forEach((chunk, index) => console.log(`PENNANT_QA_JPEG_CHUNK ${name} ${index + 1}/${chunks.length} ${chunk}`));
+    console.log(`PENNANT_QA_JPEG_END ${name}`);
+  }
+}
+async function state(page) {
+  return page.evaluate(() => {
+    const qa = window.__pennant;
+    const s = qa?.match?.state || qa?.match;
+    return JSON.parse(JSON.stringify({
+      phase: s?.phase, inning: s?.inning, half: s?.half,
+      outs: s?.outs, balls: s?.balls, strikes: s?.strikes,
+      ruleset: s?.ruleset, pitch: s?.pitch, pitchCount: s?.pitchCount,
+      pitcherEnergy: s?.pitcherEnergy, batterEnergy: s?.batterEnergy,
+      playerTeam: s?.playerTeam, isPlayerBatting: s?.isPlayerBatting,
+      aim: qa?.aim, paused: qa?.paused,
+    }));
+  });
+}
+async function testViewport(spec) {
+  const record = { name: spec.name, viewport: spec.options.viewport, screenshots: [], pageErrors: [], consoleErrors: [], requestFailures: [], httpErrors: [], evidence: [] };
+  report.contexts.push(record);
+  const context = await browser.newContext(spec.options);
+  const page = await context.newPage();
+  page.on('pageerror', err => record.pageErrors.push(err.message));
+  page.on('console', msg => { if (msg.type() === 'error' && !msg.location().url?.endsWith('/favicon.ico')) record.consoleErrors.push({ message: msg.text(), url: msg.location().url }); });
+  page.on('requestfailed', req => record.requestFailures.push({ url: req.url(), error: req.failure()?.errorText }));
+  page.on('response', response => { if (response.status() >= 400 && !response.url().endsWith('/favicon.ico')) record.httpErrors.push({ url: response.url(), status: response.status() }); });
+  try {
+    await page.goto(baseURL.href, { waitUntil: 'networkidle', timeout: 20000 });
+    await page.waitForFunction(() => Boolean(window.__pennant), undefined, { timeout: 10000 });
+    const canvas = await page.locator('#game').evaluate(el => ({ width: el.width, height: el.height, webgl2: Boolean(el.getContext('webgl2')), bounds: el.getBoundingClientRect().toJSON() }));
+    const renderer = await page.evaluate(() => window.__pennant?.scene?.getStats?.() || null);
+    check(spec.name + ' WebGL2 canvas initialized', canvas.webgl2 && canvas.width > 0 && canvas.height > 0 && renderer?.drawCalls > 0, { canvas, renderer });
+    await snap(page, record, spec.name + '-title');
+    await page.locator('#ruleset').selectOption('historical');
+    await page.locator('#play').click();
+    await page.waitForTimeout(350);
+    check(spec.name + ' title hides on play', await page.locator('#menu').isHidden());
+    const before = await state(page);
+    record.evidence.push({ event: 'historical-start', state: before });
+    check(spec.name + ' historical rules selected', before.ruleset === 'historical', before.ruleset);
+    check(spec.name + ' Culp team begins pitching', before.playerTeam === 'home' && before.isPlayerBatting === false && before.phase === 'ready', before);
+    check(spec.name + ' historical special button hidden', await page.locator('#special').isHidden());
+    // Real keyboard input must move the aim while at the mound.
+    // Clear menu button focus without an accidental canvas pitch/swing.
+    await page.evaluate(() => document.activeElement?.blur());
+    if (!spec.options.isMobile) {
+      const aimBefore = (await state(page)).aim;
+      await page.keyboard.down('ArrowRight');
+      await page.waitForTimeout(160);
+      await page.keyboard.up('ArrowRight');
+      const aimAfter = (await state(page)).aim;
+      check(spec.name + ' keyboard moves aim', Number.isFinite(aimBefore?.x) && aimAfter?.x > aimBefore.x, { before: aimBefore, after: aimAfter });
+      await page.keyboard.press('Space');
+      await page.waitForTimeout(100);
+    } else {
+      const direction = page.locator('#touch [data-key="ArrowRight"]');
+      const directionBounds = await direction.boundingBox();
+      const aimBefore = (await state(page)).aim;
+      if (directionBounds) {
+        const cdp = await context.newCDPSession(page);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: directionBounds.x + directionBounds.width / 2, y: directionBounds.y + directionBounds.height / 2 }] });
+        await page.waitForTimeout(160);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await cdp.detach();
+      }
+      const aimAfter = (await state(page)).aim;
+      check(spec.name + ' touch direction moves aim', Number.isFinite(aimBefore?.x) && aimAfter?.x > aimBefore.x, { before: aimBefore, after: aimAfter });
+      const action = page.locator('#touch [data-key="Space"]');
+      check(spec.name + ' touch action visible', await action.isVisible());
+      const bounds = await action.boundingBox();
+      if (bounds) await page.touchscreen.tap(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      await page.waitForTimeout(100);
+    }
+    const after = await state(page);
+    record.evidence.push({ event: 'after-user-pitch-input', state: after });
+    check(spec.name + ' input launches a pitch', before.phase === 'ready' && after.phase === 'pitch' && after.pitchCount === before.pitchCount + 1 && Boolean(after.pitch), { before, after });
+    check(spec.name + ' historical pitch has no special', after.pitch?.special === false && after.pitcherEnergy === before.pitcherEnergy, after);
+    await snap(page, record, spec.name + '-historical-play');
+    const pause = page.locator('#pause');
+    await pause.click();
+    const pausedLabel = await pause.textContent();
+    const pausedBefore = await state(page);
+    check(spec.name + ' pause state is active', pausedBefore.paused === true);
+    await page.waitForTimeout(300);
+    const pausedAfter = await state(page);
+    check(spec.name + ' pause freezes game state', JSON.stringify(pausedBefore) === JSON.stringify(pausedAfter), { before: pausedBefore, after: pausedAfter });
+    await pause.click();
+    check(spec.name + ' pause control resumes', (await pause.textContent()) !== pausedLabel && (await state(page)).paused === false);
+    // Capture active play without the pause dialog covering the field.
+    for (const camera of ['fielding', 'overview']) {
+      await page.locator('#camera').selectOption(camera);
+      await page.waitForTimeout(750);
+      await snap(page, record, spec.name + '-' + camera);
+    }
+    await page.locator('#camera').selectOption('auto');
+    const mute = page.locator('#mute');
+    if (await mute.count()) {
+      const prior = await mute.getAttribute('aria-pressed');
+      await mute.click();
+      check(spec.name + ' sound button toggles', (await mute.getAttribute('aria-pressed')) !== prior);
+    }
+    await page.locator('#home').click();
+    await page.locator('#ruleset').selectOption('arcade');
+    await page.locator('#play').click();
+    await page.waitForTimeout(100);
+    const arcade = await state(page);
+    check(spec.name + ' arcade rules selected', arcade.ruleset === 'arcade', arcade.ruleset);
+    if (spec.options.isMobile) {
+      const special = page.locator('#special');
+      check(spec.name + ' arcade special button visible', await special.isVisible());
+      await special.tap();
+    } else {
+      await page.evaluate(() => document.activeElement?.blur());
+      await page.keyboard.press('x');
+    }
+    await page.waitForTimeout(100);
+    const specialPitch = await state(page);
+    check(spec.name + ' arcade special launches and spends energy', specialPitch.pitch?.special === true && specialPitch.pitcherEnergy < arcade.pitcherEnergy && specialPitch.pitchCount === arcade.pitchCount + 1, { before: arcade, after: specialPitch });
+    await snap(page, record, spec.name + '-arcade-play');
+    await page.locator('#home').click();
+    await page.locator('#team').selectOption('away');
+    await page.locator('#ruleset').selectOption('historical');
+    await page.locator('#play').click();
+    await page.waitForTimeout(100);
+    const houston = await state(page);
+    check(spec.name + ' Houston is selectable and bats first', houston.playerTeam === 'away' && houston.isPlayerBatting === true, houston);
+    await snap(page, record, spec.name + '-houston-batting');
+    const layout = await page.evaluate(() => ({ viewport: innerWidth, documentWidth: document.documentElement.scrollWidth, bodyWidth: document.body.scrollWidth }));
+    check(spec.name + ' no horizontal overflow', layout.documentWidth <= layout.viewport && layout.bodyWidth <= layout.viewport, layout);
+  } catch (err) {
+    check(spec.name + ' smoke flow completes', false, err.message);
+    try { await snap(page, record, spec.name + '-failure'); } catch {}
+  } finally {
+    check(spec.name + ' no page exceptions', record.pageErrors.length === 0, record.pageErrors);
+    check(spec.name + ' no console errors', record.consoleErrors.length === 0, record.consoleErrors);
+    check(spec.name + ' no failed application requests', record.requestFailures.length === 0 && record.httpErrors.length === 0, { failed: record.requestFailures, httpErrors: record.httpErrors });
+    await context.close();
+  }
+}
+try {
+  const { chromium } = await playwright();
+  try {
+    browser = await chromium.launch({ headless: true, ...(process.env.QA_BROWSER_PATH ? { executablePath: process.env.QA_BROWSER_PATH } : {}) });
+  } catch (err) {
+    report.blockers.push({ stage: 'browser-launch', message: err.message.slice(0, 6000) });
+  }
+  if (browser) {
+    report.browser = browser.version();
+    await testViewport({ name: 'desktop', options: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 } });
+    await testViewport({ name: 'mobile-landscape', options: { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } });
+  }
+} catch (err) {
+  report.blockers.push({ stage: 'setup', message: err.message });
+} finally {
+  if (browser) await browser.close();
+  await save();
+}

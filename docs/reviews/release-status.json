@@ -1,0 +1,13 @@
+{
+  "version": "0.3.0-dev",
+  "stage": "3d-baseball-foundation",
+  "visual": "pending",
+  "browser": "blocked",
+  "gameplay": "passed",
+  "sourceFingerprint": null,
+  "releaseApproved": false,
+  "notes": [
+    "19 Node tests pass; browser and visual approval pending.",
+    "Full baseball milestone remains incomplete; see README for simplifications."
+  ]
+}
