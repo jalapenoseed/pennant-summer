@@ -1,6 +1,18 @@
-# Runtime QA — round7 diagnosis and backend experiment
+# Runtime QA — round8 result and sampled contact evidence
 
 Updated 2026-11-09. **Normal interactive smoke remains failed. Controlled-frame visual collection completed. Release approval remains withheld.** The controlled result establishes useful rendered and input evidence under an explicit test clock; it does not replace the normal scheduling gate.
+
+## Round8 backend experiment failed
+
+The driver-mode run reported `gpu_compositing: enabled` and `(gl=egl-angle,angle=swiftshader)`, so composition capability did change even though the renderer retained the SwiftShader name. It did not resolve the ordinary gate: real key-hold aim remained unchanged, fielding/batting captures timed out, and later context creation/browser cleanup failed. The matched diagnostic could not complete its controlled case. Contact collection timed out at the desktop release capture and mobile preimpact batch. No impact or follow-through approval follows from this run. The two available JPEG proofs independently match hashes and byte counts (277,670 bytes).
+
+The backend experiment is closed; CI returns to its default browser mode. No further backend retries are planned.
+
+## Contact-only sampled submission; execution pending
+
+The contact diagnostic now disables automatic GPU submission through the renderer's explicit API while continuing every actual controlled app callback, simulation step, CPU pose, ball and camera update. It submits the current scene once at named plate/release/contact/follow-through/stride/camera checkpoints, then reads diagnostics and captures that submitted view. It does not fabricate simulation states, freeze baseball physics, change assets/resolution or extend deadlines. A batch-level assertion requires zero intermediate submissions; sampled submission timings/counters are recorded separately.
+
+This method is explicitly labeled **controlled app frames with GPU submission on sampled views**. It can establish contact pose/identity/geometry and screenshot evidence, but cannot establish continuous rendering, animation cadence, normal input responsiveness or playable performance. Full visual mode and ordinary smoke behavior remain unchanged. Existing contact, rig identity, independent collision, hand grip, marker and camera-boundary assertions remain required. Execution is pending; no local browser was retried.
 
 ## Round7 source and evidence verified
 
@@ -12,7 +24,7 @@ The collected trace summaries locate long renderer-main waits inside `GLES2::Rea
 
 The contact diagnostic failed in both viewports when its real 16-frame batch exceeded the existing 10s protocol limit before contact. Only the initial desktop plate proof was obtained; release, collision, follow-through, stride and camera-transition acceptance remain unexecuted. The current evidence does not show a contact-contract failure.
 
-## Focused backend experiment; execution pending
+## Round8 backend experiment design (result above)
 
 The [official Chromium SwiftShader documentation](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/gpu/swiftshader.md) distinguishes its OpenGL ES driver mode, which exercises GPU-style paths, from its all-software WebGL fallback mode. The [headless GPU documentation](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/gpu/using-gpu-hardware-in-headless-chrome.md) documents `--enable-gpu` to stop forcing software rendering. That supports a targeted test of composition/readback behavior; it does not establish a fix before execution.
 
@@ -20,7 +32,7 @@ All three harnesses now accept `QA_GPU_MODE=swiftshader-driver`, using `--enable
 
 The normal harness now records a required capture failure as a failed assertion and then checks page health within 5s before allowing independent controls to continue. It does not mark a missing capture passed. If the outer screenshot deadline fires, or health fails, the flow still aborts and remaining checks stay unexecuted. This isolates the image requirement from input evidence without weakening the release gate.
 
-Syntax/configuration checks pass. Browser execution of the new backend remains pending in CI; no local browser was retried. The simulation and renderer source fingerprint remains unchanged.
+Syntax/configuration checks passed before execution. Round8 used the same game fingerprint as round7; the observed failed result is stated above. The subsequent sampled-submission renderer API requires a fresh fingerprint and fresh evidence.
 
 ## Round003 contact harness design
 

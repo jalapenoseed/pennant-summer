@@ -81,12 +81,26 @@ export function createScene(canvas) {
   let lastState={},activePlayerCount=0;
   const renderCallTimes=[];let renderCallTotal=0,renderCallLast=0,renderCallMaximum=0,renderSamples=0;
   let frameInvalidated=true,lastPausedFingerprint='',skippedUnchangedFrames=0,shadowAge=0,shadowUpdates=0;
+  let frameSubmissionEnabled=true,skippedFrameSubmissions=0,cpuUpdates=0;
   const targetPosition=new THREE.Vector3(),targetLook=new THREE.Vector3(),lookAt=new THREE.Vector3(0,1.2,23),projected=new THREE.Vector3();
   camera.position.set(-1.75,3.0,-7.0);camera.lookAt(lookAt);
   const aliases={pitching:'plate',pitch:'plate',batting:'plate',broadcast:'plate',plate:'plate',fielding:'field',field:'field',overview:'overview',park:'overview',orbit:'overview',hero:'plate'};
 
   function setCamera(name){const next=aliases[name]||'plate';if(next!==cameraMode){cameraMode=next;cameraCutPending=true;frameInvalidated=true;}}
   function resize(w,h){width=Math.max(1,w||canvas.clientWidth||1280);height=Math.max(1,h||canvas.clientHeight||720);renderer.setSize(width,height,false);camera.aspect=width/height;camera.updateProjectionMatrix();frameInvalidated=true;}
+  function setFrameSubmissionEnabled(enabled=true){frameSubmissionEnabled=enabled!==false;}
+  function presentFrame(){
+    if(disposed)return false;
+    // Submit the already-updated scene. In particular, do not call update(0):
+    // recomputing an actor can change a speed-derived pose at the same time.
+    const shadowPending=renderer.shadowMap.enabled&&renderer.shadowMap.needsUpdate;
+    const renderStarted=performance.now();
+    renderer.render(scene,camera);
+    renderCallLast=performance.now()-renderStarted;renderSamples++;renderCallMaximum=Math.max(renderCallMaximum,renderCallLast);renderCallTimes.push(renderCallLast);renderCallTotal+=renderCallLast;if(renderCallTimes.length>120)renderCallTotal-=renderCallTimes.shift();
+    if(shadowPending)shadowUpdates++;
+    frameInvalidated=false;
+    return true;
+  }
   function update(state={},dt=1/60) {
     if(disposed)return;dt=Math.min(Math.max(Number.isFinite(dt)?dt:1/60,0),.1);
     if(dt===0){const fingerprint=JSON.stringify([state.phase,state.ruleset,state.inning,state.half,state.score,state.hits,state.errors,state.lineScore,state.balls,state.strikes,state.outs,state.ball,state.pitch?.special,state.specialActive,state.selectedFielderId,state.players]);if(!frameInvalidated&&!cameraCutPending&&fingerprint===lastPausedFingerprint){skippedUnchangedFrames++;return;}lastPausedFingerprint=fingerprint;}else lastPausedFingerprint='';
@@ -144,18 +158,20 @@ export function createScene(canvas) {
     const ease=cameraCutPending?1:1-Math.exp(-dt*6.5);camera.position.lerp(targetPosition,ease);lookAt.lerp(targetLook,ease);camera.lookAt(lookAt);camera.updateProjectionMatrix();cameraCutPending=false;
     if(arrow.visible){const distance=camera.position.distanceTo(arrow.position),pixelsPerMetre=height/(2*Math.tan(THREE.MathUtils.degToRad(camera.fov/2))*Math.max(distance,.1));arrow.scale.setScalar(THREE.MathUtils.clamp(12/(.38*pixelsPerMetre),.15,3));}
     stadium.update(state,time);
+    // renderer.render normally refreshes these CPU transform caches. A sampled
+    // update must also leave projections and actor transforms current before
+    // the later submission, including the HUD's projectPoint() calls.
+    if(!frameSubmissionEnabled){scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);}
     // The sun and architecture are static. Refresh quiet shadows at 5 Hz;
     // live baseball retains one shadow update per submitted frame.
     shadowAge+=dt;const moving=['pitch','live','throw'].includes(state.phase)||data.some(p=>['run','windup','pitch','swing','throw'].includes(p.action));
-    if(frameInvalidated||shadowUpdates===0||moving||shadowAge>=.2){renderer.shadowMap.needsUpdate=true;shadowAge=0;shadowUpdates++;}
-    const renderStarted=performance.now();
-    renderer.render(scene,camera);
-    frameInvalidated=false;
-    renderCallLast=performance.now()-renderStarted;renderSamples++;renderCallMaximum=Math.max(renderCallMaximum,renderCallLast);renderCallTimes.push(renderCallLast);renderCallTotal+=renderCallLast;if(renderCallTimes.length>120)renderCallTotal-=renderCallTimes.shift();
+    if(frameInvalidated||shadowUpdates===0||moving||shadowAge>=.2){renderer.shadowMap.needsUpdate=true;shadowAge=0;}
+    cpuUpdates++;
+    if(frameSubmissionEnabled)presentFrame();else skippedFrameSubmissions++;
   }
   function projectPoint(point){projected.set(point.x||0,point.y||0,point.z||0);projected.project(camera);return{x:(projected.x*.5+.5)*width,y:(-.5*projected.y+.5)*height,visible:projected.z>-1&&projected.z<1&&Math.abs(projected.x)<1&&Math.abs(projected.y)<1};}
-  function getStats(){const i=renderer.info;return{renderer:'Three.js',revision:THREE.REVISION,drawCalls:i.render.calls,triangles:i.render.triangles,geometries:i.memory.geometries,textures:i.memory.textures,players:activePlayerCount,allocatedPlayers:players.size,crowd:stadium.crowdCount,camera:cameraMode,width,height,pixelRatio:renderer.getPixelRatio(),shadowMapSize:sun.shadow.mapSize.x,shadowUpdates,skippedUnchangedFrames,contactActor:players.get(lastState.contact?.batterId||'batter')?.getDiagnostics()||null,selectionMarkerVisible:arrow.visible,renderCallTiming:{lastMs:renderCallLast,meanMs:renderCallTimes.length?renderCallTotal/renderCallTimes.length:0,maxMs:renderCallMaximum,samples:renderSamples,windowSamples:renderCallTimes.length,method:'Synchronous renderer.render wall time; excludes asynchronous GPU completion. Not FPS.'}};}
+  function getStats(){const i=renderer.info;return{renderer:'Three.js',revision:THREE.REVISION,drawCalls:i.render.calls,triangles:i.render.triangles,geometries:i.memory.geometries,textures:i.memory.textures,players:activePlayerCount,allocatedPlayers:players.size,crowd:stadium.crowdCount,camera:cameraMode,width,height,pixelRatio:renderer.getPixelRatio(),shadowMapSize:sun.shadow.mapSize.x,shadowUpdates,skippedUnchangedFrames,cpuUpdates,frameSubmissionEnabled,submittedFrames:renderSamples,skippedFrameSubmissions,contactActor:players.get(lastState.contact?.batterId||'batter')?.getDiagnostics()||null,selectionMarkerVisible:arrow.visible,renderCallTiming:{lastMs:renderCallLast,meanMs:renderCallTimes.length?renderCallTotal/renderCallTimes.length:0,maxMs:renderCallMaximum,samples:renderSamples,windowSamples:renderCallTimes.length,method:'Synchronous renderer.render wall time; excludes asynchronous GPU completion. Not FPS.'}};}
   function dispose(){if(disposed)return;disposed=true;for(const model of players.values())model.dispose();const geometries=new Set(),mats=new Set(),textures=new Set();scene.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.material)for(const m of Array.isArray(o.material)?o.material:[o.material])mats.add(m);});for(const kit of Object.values(materials)){if(Array.isArray(kit))for(const m of kit)mats.add(m);else if(kit?.isMaterial)mats.add(kit);else for(const m of Object.values(kit))if(m?.isMaterial)mats.add(m);}for(const m of mats)for(const value of Object.values(m))if(value?.isTexture)textures.add(value);for(const g of geometries)g.dispose();for(const m of mats)m.dispose();for(const t of textures)t.dispose();renderer.dispose();players.clear();}
   resize(width,height);
-  return{update,resize,setCamera,projectPoint,getStats,dispose};
+  return{update,resize,setCamera,setFrameSubmissionEnabled,presentFrame,projectPoint,getStats,dispose};
 }

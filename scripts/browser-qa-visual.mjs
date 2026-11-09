@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Controlled-frame visual diagnostic. This never substitutes for interactive smoke.
- * The real app, controls and simulation run; only RAF scheduling is controlled by QA.
+ * The real app, controls and simulation run. Contact scope also samples GPU submission.
  */
 import { mkdir, writeFile, readFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -14,7 +14,7 @@ const url = new URL(process.env.QA_BASE_URL || 'http://127.0.0.1:5173/'); url.se
 const report = {
   kind: 'controlled-frame-visual', scope: contactScope ? 'contact' : 'full', status: 'running', startedAt: new Date().toISOString(), url: url.href,
   interactiveSmoke: { status: 'not-run', reason: 'Autonomous RAF is disabled. This diagnostic cannot certify normal frame scheduling, responsiveness or playable performance.' },
-  method: 'Actual queued app RAF callbacks receive explicit synthetic timestamps; real DOM mouse and keyboard input; unmodified simulation state.',
+  method: contactScope ? 'Controlled actual app RAF callbacks advance simulation, CPU scene poses and camera. GPU submission occurs only at sampled checkpoints/captures; real DOM mouse and keyboard input; unmodified simulation state. This is not continuous rendering or performance evidence.' : 'Actual queued app RAF callbacks receive explicit synthetic timestamps; real DOM mouse and keyboard input; unmodified simulation state.',
   limits: ['Callback/render wall times include synchronous driver waits and exclude asynchronous GPU completion; they are not FPS.', 'Controlled-clock input success is not an interactive smoke pass.', 'Mobile viewport emulation is not physical mobile Safari.'],
   browser: null, stage: 'setup', localSourceHashes: {}, sourceFingerprint: null, checks: [], contexts: [], errors: [],
 };
@@ -70,9 +70,15 @@ function installControlledFrames() {
     inspect: () => ({ number, simulationTimeMs: clock, pendingCallbacks: queue.size, longTasks: [...longTasks] }),
   };
 }
-function readAppState() {
+function readAppState(present = false) {
   const qa = window.__pennant, s = qa?.match?.state;
-  return { phase: s?.phase, phaseTime: s?.phaseTime, pitch: s?.pitch, ball: s?.ball, lastContact: s?.lastContact, contact: s?.contact,
+  let presentation = null;
+  if (present) {
+    const beforeSubmissions = qa.scene.getStats().submittedFrames, started = performance.now();
+    if (qa.scene.presentFrame() !== true) throw new Error('Sampled scene was not submitted');
+    presentation = { submissionDelta: qa.scene.getStats().submittedFrames - beforeSubmissions, synchronousWallMs: performance.now() - started, appFrameNumber: window.__pennantControlledFrames.inspect().number, method: 'One GPU submission of the current CPU scene; no simulation step. Excludes asynchronous GPU completion.' };
+  }
+  return { presentation, phase: s?.phase, phaseTime: s?.phaseTime, pitch: s?.pitch, ball: s?.ball, lastContact: s?.lastContact, contact: s?.contact,
     isPlayerBatting: s?.isPlayerBatting, selectedFielderId: s?.selectedFielderId, runners: s?.runners,
     batter: s?.players?.find(p => p.role === 'B'), actor: s?.players?.find(p => p.id === 'batter'), matchingActors: s?.players?.filter(p => p.id === 'batter' && !p.hidden).length, renderActor: qa?.scene?.getStats?.().contactActor || null, aim: qa?.aim, playing: qa?.playing, paused: qa?.paused,
     menuHidden: document.querySelector('#menu')?.hidden, appFrameTiming: qa?.appFrameTiming || null, renderer: qa?.scene?.getStats?.() || null };
@@ -82,7 +88,7 @@ async function capture(page, record, name, state) {
   const started = performance.now(), path = resolve(outputDir, name + '.jpg');
   const jpeg = await bounded(page.screenshot({ path, type: 'jpeg', quality: 70, fullPage: true, timeout: 15000 }), 16000, name + ' capture');
   const sha256 = createHash('sha256').update(jpeg).digest('hex');
-  const item = { name, path, bytes: jpeg.length, sha256, captureWallMs: Math.round(performance.now() - started), frameMode: 'controlled', state };
+  const item = { name, path, bytes: jpeg.length, sha256, captureWallMs: Math.round(performance.now() - started), frameMode: contactScope ? 'controlled-app-frames-sampled-gpu-submission' : 'controlled', state };
   record.screenshots.push(item);
   check(name + ' captured actual rendered frame', jpeg.length > 1000 && state.renderer?.drawCalls > 0, { bytes: jpeg.length, drawCalls: state.renderer?.drawCalls });
   if (process.env.QA_LOG_PREVIEW === '1') {
@@ -95,25 +101,30 @@ async function capture(page, record, name, state) {
   await checkpoint();
 }
 async function runViewport(name, options, fullSequence) {
-  const record = { name, viewport: options.viewport, screenshots: [], frames: [], batchTimings: [], inputs: [], cpu: {}, pageErrors: [], consoleErrors: [], resourceErrors: [], startupMs: null };
+  const record = { name, viewport: options.viewport, screenshots: [], frames: [], batchTimings: [], sampledPresentations: [], inputs: [], cpu: {}, pageErrors: [], consoleErrors: [], resourceErrors: [], startupMs: null };
   report.contexts.push(record);
   let context, page, cdp;
   const read = () => operation(name + ': read app state', () => page.evaluate(readAppState));
+  const sample = async label => {
+    const sampled = await operation(name + ': present sampled ' + label, () => page.evaluate(readAppState, true));
+    record.sampledPresentations.push({ label, ...sampled.presentation, phase: sampled.phase, contactAge: sampled.contact?.age ?? null, submittedFrames: sampled.renderer?.submittedFrames });
+    return sampled;
+  };
   const batch = async (count, ms = 40, label = 'advance real app frames', stop = {}) => {
     if (finalizing) throw new Error('Diagnostic stopped');
     const checkpointStart = performance.now(); await checkpoint(name + ': ' + label); const checkpointMs = performance.now() - checkpointStart;
     const started = performance.now();
     const result = await bounded(page.evaluate(({ count, ms, stop }) => {
-      const frames = []; let qa, s;
+      const frames = []; let qa, s; const submissionsBefore = window.__pennant.scene.getStats().submittedFrames;
       for (let i = 0; i < Math.min(count, 16); i++) {
         const timing = window.__pennantControlledFrames.step(ms); qa = window.__pennant; s = qa.match.state;
         frames.push({ ...timing, phase: s.phase, pitchProgress: s.pitch?.progress ?? null, contactAge: s.contact?.age ?? null, appFrameTiming: qa.appFrameTiming, renderCallTiming: qa.scene.getStats().renderCallTiming });
         if ((stop.phase && s.phase === stop.phase) || (stop.progress !== undefined && (s.phase !== 'pitch' || s.pitch.progress >= stop.progress))) break;
       }
-      return { frames, state: { phase: s.phase, phaseTime: s.phaseTime, pitch: s.pitch, ball: s.ball, lastContact: s.lastContact, contact: s.contact, isPlayerBatting: s.isPlayerBatting, selectedFielderId: s.selectedFielderId, runners: s.runners, batter: s.players.find(p => p.role === 'B'), actor: s.players.find(p => p.id === 'batter'), matchingActors: s.players.filter(p => p.id === 'batter' && !p.hidden).length, renderActor: qa.scene.getStats().contactActor || null, aim: qa.aim, playing: qa.playing, paused: qa.paused, menuHidden: document.querySelector('#menu').hidden, appFrameTiming: qa.appFrameTiming || null, renderer: qa.scene.getStats() } };
+      return { gpuSubmissionsInBatch: window.__pennant.scene.getStats().submittedFrames - submissionsBefore, frames, state: { phase: s.phase, phaseTime: s.phaseTime, pitch: s.pitch, ball: s.ball, lastContact: s.lastContact, contact: s.contact, isPlayerBatting: s.isPlayerBatting, selectedFielderId: s.selectedFielderId, runners: s.runners, batter: s.players.find(p => p.role === 'B'), actor: s.players.find(p => p.id === 'batter'), matchingActors: s.players.filter(p => p.id === 'batter' && !p.hidden).length, renderActor: qa.scene.getStats().contactActor || null, aim: qa.aim, playing: qa.playing, paused: qa.paused, menuHidden: document.querySelector('#menu').hidden, appFrameTiming: qa.appFrameTiming || null, renderer: qa.scene.getStats() } };
     }, { count, ms, stop }), 10000, name + ': ' + label);
     const batchId = record.batchTimings.length;
-    record.batchTimings.push({ batchId, label, checkpointMs, protocolWallMs: performance.now() - started, frames: result.frames.length });
+    record.batchTimings.push({ batchId, label, checkpointMs, protocolWallMs: performance.now() - started, frames: result.frames.length, gpuSubmissionsInBatch: result.gpuSubmissionsInBatch });
     record.frames.push(...result.frames.map(frame => ({ ...frame, batchId })));
     return result.state;
   };
@@ -138,7 +149,7 @@ async function runViewport(name, options, fullSequence) {
   };
   const contactSequence = async () => {
     await select('#ruleset', 'historical'); await select('#team', 'away'); await select('#camera', 'batting'); await click('#play');
-    let state = await step(40, 'settled contact-fixture plate');
+    let state = await step(40, 'settled contact-fixture plate'); state = await sample('settled plate');
     if (fullSequence) await capture(page, record, 'contact-desktop-plate', state);
     for (let i = 0; i < 3 && state.phase !== 'pitch'; i++) state = await batch(16, 40, 'batched wait for real AI pitch', { phase: 'pitch' });
     if (state.phase !== 'pitch') throw new Error('Seeded contact fixture did not receive an actual pitch');
@@ -152,7 +163,7 @@ async function runViewport(name, options, fullSequence) {
       for (const k of needed) if (!held.has(k)) { await key('down', k); held.add(k); }
       if (!needed.size) break;
       state = await step(40, 'real keyboard aim during windup/release');
-      if (!releaseCaptured && state.pitch && !state.pitch.windingUp) { record.releaseState = state; if (fullSequence) await capture(page, record, 'contact-desktop-release', state); releaseCaptured = true; }
+      if (!releaseCaptured && state.pitch && !state.pitch.windingUp) { state = await sample('release'); record.releaseState = state; if (fullSequence) await capture(page, record, 'contact-desktop-release', state); releaseCaptured = true; }
       if (state.phase !== 'pitch' || state.pitch.progress > .72) break;
     }
     for (const k of held) await key('up', k);
@@ -161,6 +172,7 @@ async function runViewport(name, options, fullSequence) {
     await key('press', 'Space');
     for (let i = 0; i < 3 && state.phase === 'pitch' && state.pitch.progress < .97; i++) state = await batch(16, 10, 'batched approach to immediate preimpact', { progress: .97 });
     if (state.phase !== 'pitch') throw new Error('Contact fixture resolved before preimpact evidence');
+    state = await sample('preimpact');
     const preimpact = state;
     record.preimpact = preimpact;
     const baselineRig = preimpact.renderActor;
@@ -174,6 +186,7 @@ async function runViewport(name, options, fullSequence) {
     if (fullSequence) await capture(page, record, 'contact-desktop-preimpact', state);
     const remainingMs = Math.max(0, state.pitch.windupDuration - state.pitch.elapsed) * 1000 + state.pitch.duration * (1 - state.pitch.progress) * 1000;
     state = await interval(remainingMs + .0000001, 'land on actual impact boundary');
+    state = await sample('impact');
     const impact = state; record.impact = impact;
     const incoming = record.contactFixture.incomingPitch;
     const expectedImpact = { x: incoming.aimX * .65, y: .95 + incoming.aimY * .75, z: 0 };
@@ -186,21 +199,21 @@ async function runViewport(name, options, fullSequence) {
     check(name + ' rendered impact root and yaw remain continuous', Array.isArray(baselineRig?.root) && Array.isArray(state.renderActor?.root) && Math.hypot(...state.renderActor.root.map((value, index) => value - baselineRig.root[index])) < .001 && Math.abs(state.renderActor.yaw - baselineRig.yaw) < .001, { before: baselineRig, impact: state.renderActor });
     await capture(page, record, 'contact-' + name + '-impact', state);
     const age = async seconds => { const delta = (seconds - state.contact.age) * 1000; if (delta > .000001) state = await interval(delta, 'advance live contact to ' + Math.round(seconds * 1000) + 'ms'); return state; };
-    await age(.08); record.follow80 = state; inspectRig('follow80', state);
+    await age(.08); state = await sample('follow80'); record.follow80 = state; inspectRig('follow80', state);
     check(name + ' follow-through does not freeze physics', state.matchingActors === 1 && state.actor?.id === 'batter' && state.actor.role === 'B' && state.actor.equipment?.bat === true && state.runners[0]?.progress > 0 && Math.hypot(state.ball.x - impact.ball.x, state.ball.z - impact.ball.z) > .1, { actor: state.actor, ball: state.ball, runners: state.runners });
     if (fullSequence) await capture(page, record, 'contact-desktop-follow-80ms', state);
-    await age(.18); record.follow180 = state; inspectRig('follow180', state);
+    await age(.18); state = await sample('follow180'); record.follow180 = state; inspectRig('follow180', state);
     await capture(page, record, 'contact-' + name + '-follow-180ms', state);
-    await age(state.contact.followThroughDuration + .02); record.firstStride = state; inspectRig('firstStride', state);
+    await age(state.contact.followThroughDuration + .02); state = await sample('firstStride'); record.firstStride = state; inspectRig('firstStride', state);
     check(name + ' first stride keeps identity and releases bat', state.matchingActors === 1 && state.actor?.id === 'batter' && state.actor.role === 'R' && state.actor.action === 'run' && state.actor.equipment?.bat === false && state.actor.runBlend > 0, state.actor);
     if (fullSequence) await capture(page, record, 'contact-desktop-first-stride', state);
     await select('#camera', 'auto');
     const dwell = state.contact.cameraDwellDuration;
-    await age(dwell - .005); record.beforeCameraBoundary = state;
+    await age(dwell - .005); state = await sample('before camera boundary'); record.beforeCameraBoundary = state;
     check(name + ' automatic camera retains plate before dwell boundary', state.renderer?.camera === 'plate', { age: state.contact.age, dwell, camera: state.renderer?.camera });
-    await age(dwell + .005); record.afterCameraBoundary = state;
+    await age(dwell + .005); state = await sample('after camera boundary'); record.afterCameraBoundary = state;
     check(name + ' automatic camera switches after dwell boundary', state.renderer?.camera === 'field', { age: state.contact.age, dwell, camera: state.renderer?.camera });
-    await age(.40); record.liveField = state; inspectRig('liveField', state);
+    await age(.40); state = await sample('liveField'); record.liveField = state; inspectRig('liveField', state);
     check(name + ' post-contact field view contains real moving play', ['live', 'throw'].includes(state.phase) && state.renderer?.camera === 'field' && state.runners.length > 0 && Boolean(state.ball), { phase: state.phase, ball: state.ball, runners: state.runners });
     if (fullSequence) await capture(page, record, 'contact-desktop-live-field', state);
   };
@@ -219,11 +232,20 @@ async function runViewport(name, options, fullSequence) {
     await operation(name + ': load app without autonomous frames', () => page.goto(url.href, { waitUntil: 'networkidle', timeout: 20000 }), 21000);
     await operation(name + ': wait for app/controller', () => page.waitForFunction(() => Boolean(window.__pennant?.scene && window.__pennantControlledFrames?.inspect().pendingCallbacks), undefined, { polling: 100, timeout: 30000 }), 31000);
     record.startupMs = Math.round(performance.now() - started);
+    if (contactScope) {
+      record.submissionPolicy = await operation(name + ': enable sampled GPU submission for contact scope', () => page.evaluate(() => {
+        const scene = window.__pennant.scene;
+        if (typeof scene.setFrameSubmissionEnabled !== 'function' || typeof scene.presentFrame !== 'function') throw new Error('Renderer sampled-submission API unavailable');
+        scene.setFrameSubmissionEnabled(false);
+        return { method: 'CPU scene updates on actual controlled app frames; GPU submits only at named checkpoints.', renderer: scene.getStats() };
+      }));
+    }
     record.cpu.before = await operation(name + ': baseline CPU counters', () => cdp.send('Performance.getMetrics'));
     let state = await step(40, 'render title frame');
     check(name + ' real app callback is queued', record.frames[0].callbacks > 0 && record.frames[0].pendingCallbacks > 0, record.frames[0]);
     if (contactScope) {
       await contactSequence();
+      check(name + ' contact batches do not submit intermediate GPU frames', record.batchTimings.length > 0 && record.batchTimings.every(batch => batch.gpuSubmissionsInBatch === 0) && record.sampledPresentations.length > 0 && record.sampledPresentations.every(sample => sample.submissionDelta === 1), { batches: record.batchTimings.length, sampledPresentations: record.sampledPresentations.length });
     } else {
     if (fullSequence) await capture(page, record, 'controlled-desktop-title', state);
     await select('#ruleset', 'historical'); await select('#team', 'home'); await click('#play');
@@ -273,7 +295,7 @@ async function runViewport(name, options, fullSequence) {
     record.frameSummary = { count: record.frames.length, callbackWallTotalMs: record.frames.reduce((n, f) => n + f.callbackWallMs, 0), callbackWallMaximumMs: Math.max(...record.frames.map(f => f.callbackWallMs)), method: 'Synchronous actual app callback wall time, not GPU duration or autonomous FPS.' };
   } catch (err) {
     report.errors.push({ stage: report.stage, message: err.message, viewport: name });
-    if (page && !finalizing) try { await capture(page, record, 'controlled-' + name + '-failure', await read()); } catch (failure) { record.failureCaptureError = failure.message; }
+    if (page && !finalizing) try { await capture(page, record, 'controlled-' + name + '-failure', contactScope ? await sample('failure evidence') : await read()); } catch (failure) { record.failureCaptureError = failure.message; }
   } finally {
     check(name + ' no page exceptions', record.pageErrors.length === 0, record.pageErrors);
     check(name + ' no console errors', record.consoleErrors.length === 0, record.consoleErrors);
