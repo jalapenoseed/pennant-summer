@@ -4,6 +4,7 @@ import { mkdir, writeFile, readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
+import { browserLaunchConfig, browserGpuMetadata } from './browser-qa-config.mjs';
 
 const output = resolve(process.env.QA_STALL_OUTPUT_DIR || 'test-results/browser-stalls');
 const url = new URL(process.env.QA_BASE_URL || 'http://127.0.0.1:5173/'); url.searchParams.set('qa', '1');
@@ -147,8 +148,9 @@ try {
   const paths = ['index.html', ...(await readdir('src', { recursive: true })).filter(p => /\.(js|css)$/.test(p)).map(p => 'src/' + p)].sort(), digest = createHash('sha256');
   for (const p of paths) { const bytes = await readFile(p); report.localSourceHashes[p] = createHash('sha256').update(bytes).digest('hex'); digest.update(p); digest.update('\0'); digest.update(bytes); digest.update('\0'); } report.sourceFingerprint = digest.digest('hex');
   let playwright; if (process.env.PLAYWRIGHT_MODULE) playwright = await import(pathToFileURL(resolve(process.env.PLAYWRIGHT_MODULE)).href); else try { playwright = await import('playwright'); } catch { playwright = await import(pathToFileURL(resolve(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES, 'playwright/index.mjs')).href); }
-  browser = await bound(playwright.chromium.launch({ headless: true, timeout: 30000, ...(process.env.QA_BROWSER_PATH ? { executablePath: process.env.QA_BROWSER_PATH } : {}) }), 31000, 'Browser launch'); report.browser = browser.version();
-  try { const cdp = await bound(browser.newBrowserCDPSession(), 5000, 'GPU metadata session'); const info = await bound(cdp.send('SystemInfo.getInfo'), 5000, 'GPU metadata'); report.gpu = { devices: info.gpu.devices, renderer: info.gpu.auxAttributes?.glRenderer }; await bound(cdp.detach(), 2000, 'GPU session close'); } catch (err) { report.gpu = { unavailable: err.message }; }
+  const config = browserLaunchConfig(); report.launchConfig = config.metadata;
+  browser = await bound(playwright.chromium.launch(config.options), 31000, 'Browser launch'); report.browser = browser.version();
+  report.gpu = await browserGpuMetadata(browser, bound);
   await runCase('automatic', false); await runCase('controlled', true);
 } catch (err) { report.errors.push({ stage: report.stage, message: err.message }); }
 finally { clearTimeout(watchdog); await finish(); }

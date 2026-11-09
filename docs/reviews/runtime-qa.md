@@ -1,16 +1,36 @@
-# Runtime QA — round003 diagnostic preparation and prior evidence
+# Runtime QA — round7 diagnosis and backend experiment
 
 Updated 2026-11-09. **Normal interactive smoke remains failed. Controlled-frame visual collection completed. Release approval remains withheld.** The controlled result establishes useful rendered and input evidence under an explicit test clock; it does not replace the normal scheduling gate.
 
-## Round003 harness frozen; execution pending
+## Round7 source and evidence verified
 
-The current source fingerprint reported by integration is `85dd022e991b9fa2aa282d529521d930c816b19f41bd3fc96fcaec08cbf9faa4`. Integration reports 27 Node tests passing. Browser evidence for that source is **pending**; the round 6 results below apply only to their recorded earlier source.
+CI run `42585350440`, job `129053730882` tested game fingerprint `85dd022e991b9fa2aa282d529521d930c816b19f41bd3fc96fcaec08cbf9faa4`. Runtime QA independently verified all three reports' 10 source-file hashes against the unchanged local game and recomputed that fingerprint. All five decoded JPEGs in `test-results/ci-round7/` match their recorded hashes and byte counts (652,940 bytes total). Integration reports 27 Node tests passed; that result remains separate from browser gates.
+
+Normal smoke remains failed with 46 required checks unexecuted, plus two incomplete-flow markers. The matched-input diagnostic now demonstrates that automatic-RAF input can complete: real mouse Play took 2.184s, real Space took 3.903s, and the subsequent state probes completed. Its identical screenshot path timed out at 12s, while a post-failure state probe completed in 820ms. Controlled-RAF click/key took 13ms/10ms and capture 64ms. The controlled baseline metrics command timed out, so a complete paired metrics comparison is unavailable.
+
+The collected trace summaries locate long renderer-main waits inside `GLES2::ReadPixels`/`ImplementationBase::WaitForCmd`, under compositor layer update/commit: approximately 2.16s wall time but less than 1ms thread CPU for the readback/wait events. Controlled frames show the same path at approximately 1.88s. These nested events are not additive CPU totals, and the trace does not identify the ultimate reason that the GPU-process command is slow. Raw traces remain CI artifacts; this local review verified the reports' trace summaries and metadata, not downloaded raw-trace hashes.
+
+The contact diagnostic failed in both viewports when its real 16-frame batch exceeded the existing 10s protocol limit before contact. Only the initial desktop plate proof was obtained; release, collision, follow-through, stride and camera-transition acceptance remain unexecuted. The current evidence does not show a contact-contract failure.
+
+## Focused backend experiment; execution pending
+
+The [official Chromium SwiftShader documentation](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/gpu/swiftshader.md) distinguishes its OpenGL ES driver mode, which exercises GPU-style paths, from its all-software WebGL fallback mode. The [headless GPU documentation](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/gpu/using-gpu-hardware-in-headless-chrome.md) documents `--enable-gpu` to stop forcing software rendering. That supports a targeted test of composition/readback behavior; it does not establish a fix before execution.
+
+All three harnesses now accept `QA_GPU_MODE=swiftshader-driver`, using `--enable-gpu --use-gl=angle --use-angle=swiftshader`. Unset or `default` preserves the prior launch configuration. The shared helper records requested flags/mode, actual GPU-related flags, renderer/vendor/implementation, devices and full GPU feature status, including composition availability. A SwiftShader renderer name alone cannot distinguish the composition modes. No unsafe SwiftShader fallback flag, visual downgrade, asset/resolution change or timeout extension was added.
+
+The normal harness now records a required capture failure as a failed assertion and then checks page health within 5s before allowing independent controls to continue. It does not mark a missing capture passed. If the outer screenshot deadline fires, or health fails, the flow still aborts and remaining checks stay unexecuted. This isolates the image requirement from input evidence without weakening the release gate.
+
+Syntax/configuration checks pass. Browser execution of the new backend remains pending in CI; no local browser was retried. The simulation and renderer source fingerprint remains unchanged.
+
+## Round003 contact harness design
+
+The contact harness targets game fingerprint `85dd022e991b9fa2aa282d529521d930c816b19f41bd3fc96fcaec08cbf9faa4`. The round7 collection limits are stated above; the round6 results below apply only to their recorded earlier source.
 
 `scripts/browser-qa-stalls.mjs` now compares the same real mouse-click and keyboard primitives with automatic versus controlled RAF. It separates checkpoint/log time from protocol wall time, requests explicit wall-domain performance metrics, and collects a bounded browser trace (12-second span, approximately 12MiB read cap). Resource, trace, cleanup, and operation failures remain findings. The 210-second watchdog and outer CI limit remain unchanged. Case order and cold-start/cache differences remain limitations; this is a scheduling diagnostic, not the normal smoke gate.
 
 `QA_SCOPE=contact node scripts/browser-qa-visual.mjs` exercises the actual off-center low pitch using real aiming and swing inputs. The requested sequence covers release, preimpact, exact impact, +80/+180ms follow-through, first stride, and the automatic camera transition, with desktop and mobile impact/follow-through proofs. It checks the original incoming-pitch endpoint against both actual ball and contact records, one continuing simulation actor, retained rendered model/mesh IDs, hidden defensive marker while batting, and 1cm barrel-at-impact/left-hand grip tolerances. Physics continues during the follow-through. Bat-barrel coincidence is asserted only at impact.
 
-Both scripts pass syntax inspection. Independent gameplay review checked fixture timing and identified the two now-corrected evidence gaps (renderer diagnostics source and independent impact endpoint). No local browser execution, new performance result, or release approval is claimed. The existing normal interactive harness and its required assertions remain unchanged. Final source/proof hash verification follows the exact CI execution.
+Both scripts pass syntax inspection. Independent gameplay review checked fixture timing and identified the two corrected evidence gaps (renderer diagnostics source and independent impact endpoint). Normal interactive assertions remain required; only capture-failure isolation was added after round7. No release approval is claimed. Fresh source/proof hash verification must follow the backend experiment.
 
 ## Verified round 6 source and evidence
 

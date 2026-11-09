@@ -4,6 +4,7 @@
  */
 import { mkdir, writeFile, readFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { browserLaunchConfig, browserGpuMetadata } from './browser-qa-config.mjs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -291,9 +292,10 @@ try {
     if (process.env.PLAYWRIGHT_MODULE) return import(pathToFileURL(resolve(process.env.PLAYWRIGHT_MODULE)).href);
     try { return await import('playwright'); } catch (err) { if (!process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES) throw err; return import(pathToFileURL(resolve(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES, 'playwright/index.mjs')).href); }
   });
-  browser = await operation('launch official browser', () => chromium.launch({ headless: true, timeout: 30000, ...(process.env.QA_BROWSER_PATH ? { executablePath: process.env.QA_BROWSER_PATH } : {}) }), 31000);
+  const config = browserLaunchConfig(); report.launchConfig = config.metadata;
+  browser = await operation('launch official browser', () => chromium.launch(config.options), 31000);
   report.browser = browser.version();
-  try { const session = await operation('open GPU metadata session', () => browser.newBrowserCDPSession(), 5000); const info = await operation('read GPU metadata', () => session.send('SystemInfo.getInfo'), 5000); report.gpu = { devices: info.gpu.devices, renderer: info.gpu.auxAttributes?.glRenderer, vendor: info.gpu.auxAttributes?.glVendor }; await bounded(session.detach(), 3000, 'GPU session cleanup'); } catch (err) { report.gpu = { unavailable: err.message }; }
+  report.gpu = await browserGpuMetadata(browser, bounded);
   await runViewport('desktop', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, true);
   await runViewport('mobile', { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, false);
 } catch (err) { report.errors.push({ stage: report.stage, message: err.message }); }

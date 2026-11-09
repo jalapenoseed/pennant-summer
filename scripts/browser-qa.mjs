@@ -9,6 +9,7 @@ import { mkdir, writeFile, stat, readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
+import { browserLaunchConfig, browserGpuMetadata } from './browser-qa-config.mjs';
 
 const outputDir = resolve(process.env.QA_OUTPUT_DIR || 'test-results/browser-qa');
 const logProofNames = new Set(['desktop-title', 'desktop-houston-batting', 'desktop-fielding', 'mobile-landscape-historical-play', 'desktop-failure', 'mobile-landscape-failure']);
@@ -115,6 +116,24 @@ async function state(page) {
     }));
   }), 15000, 'Game state read');
 }
+async function captureRequired(page, record, name) {
+  try { await snap(page, record, name); }
+  catch (err) {
+    check(name + ' screenshot written', false, err.message);
+    record.evidence.push({ event: 'required-capture-failed', name, error: err.message });
+    // An outer timeout does not cancel a pending browser command. Do not reuse
+    // that page; retain missing-check failures for the aborted flow.
+    if (err.message === 'Screenshot capture exceeded 16000ms') throw err;
+    try {
+      const health = await deadline(page.evaluate(() => ({ hook: Boolean(window.__pennant?.match && window.__pennant?.scene), documentReady: document.readyState !== 'loading' })), 5000, 'Post-capture page health');
+      record.evidence.push({ event: 'post-capture-health', name, ...health });
+      if (!health.hook || !health.documentReady) throw new Error('App state unavailable after capture failure');
+    } catch (healthError) {
+      record.evidence.push({ event: 'post-capture-health-failed', name, error: healthError.message });
+      throw healthError;
+    }
+  }
+}
 async function testViewport(spec) {
   const required = '3D renderer and canvas initialized|title hides on play|historical rules selected|Culp team begins pitching|historical special button hidden|camera change releases keyboard focus|pitch selection updates control label|projected aim moves right|input launches a pitch|selected curve reaches the simulation|historical pitch has no special|pause state is active|pause freezes game state|pause control resumes|sound button toggles|arcade rules selected|arcade special launches and spends energy|Houston is selectable and bats first|no horizontal overflow|no page exceptions|no console errors|no failed application requests'.split('|');
   required.push(...(spec.options.isMobile ? ['touch pitch selector visible', 'touch direction moves aim', 'touch action visible', 'arcade special button visible'] : ['keyboard moves aim']));
@@ -142,7 +161,7 @@ async function testViewport(spec) {
       record.timings.qaHookWaitMs = Math.round(performance.now() - hookStarted);
       record.timings.startupMs = Math.round(performance.now() - started);
     }
-    await snap(page, record, spec.name + '-title');
+    await captureRequired(page, record, spec.name + '-title');
     const visual = await evaluate(page, () => {
       const el = document.querySelector('#game');
       return { canvas: el ? { width: el.width, height: el.height } : null, renderer: window.__pennant?.scene?.getStats?.() || null };
@@ -210,7 +229,7 @@ async function testViewport(spec) {
     check(spec.name + ' input launches a pitch', before.phase === 'ready' && after.phase === 'pitch' && after.pitchCount === before.pitchCount + 1 && Boolean(after.pitch), { before, after });
     check(spec.name + ' selected curve reaches the simulation', after.pitch?.type === 'curve', after.pitch);
     check(spec.name + ' historical pitch has no special', after.pitch?.special === false && after.pitcherEnergy === before.pitcherEnergy, after);
-    await snap(page, record, spec.name + '-historical-play');
+    await captureRequired(page, record, spec.name + '-historical-play');
     await checkpoint(spec.name + ': pause and cameras');
     const pause = page.locator('#pause');
     await pause.click();
@@ -226,7 +245,7 @@ async function testViewport(spec) {
     for (const camera of ['fielding', 'overview']) {
       await page.locator('#camera').selectOption(camera);
       await page.waitForTimeout(750);
-      await snap(page, record, spec.name + '-' + camera);
+      await captureRequired(page, record, spec.name + '-' + camera);
     }
     await page.locator('#camera').selectOption('auto');
     const mute = page.locator('#mute');
@@ -253,7 +272,7 @@ async function testViewport(spec) {
     await page.waitForTimeout(100);
     const specialPitch = await state(page);
     check(spec.name + ' arcade special launches and spends energy', specialPitch.pitch?.special === true && specialPitch.pitcherEnergy < arcade.pitcherEnergy && specialPitch.pitchCount === arcade.pitchCount + 1, { before: arcade, after: specialPitch });
-    await snap(page, record, spec.name + '-arcade-play');
+    await captureRequired(page, record, spec.name + '-arcade-play');
     await page.locator('#home').click();
     await checkpoint(spec.name + ': Houston batting');
     await page.locator('#team').selectOption('away');
@@ -264,7 +283,7 @@ async function testViewport(spec) {
     check(spec.name + ' Houston is selectable and bats first', houston.playerTeam === 'away' && houston.isPlayerBatting === true, houston);
     await page.locator('#camera').selectOption('batting');
     await page.waitForTimeout(650);
-    await snap(page, record, spec.name + '-houston-batting');
+    await captureRequired(page, record, spec.name + '-houston-batting');
     const layout = await evaluate(page, () => ({ viewport: innerWidth, documentWidth: document.documentElement.scrollWidth, bodyWidth: document.body.scrollWidth }));
     check(spec.name + ' no horizontal overflow', layout.documentWidth <= layout.viewport && layout.bodyWidth <= layout.viewport, layout);
     record.flowCompleted = true;
@@ -284,12 +303,14 @@ try {
   const { chromium } = await playwright();
   try {
     await checkpoint('launch browser');
-    browser = await deadline(chromium.launch({ headless: true, timeout: 30000, ...(process.env.QA_BROWSER_PATH ? { executablePath: process.env.QA_BROWSER_PATH } : {}) }), 31000, 'Browser launch');
+    const config = browserLaunchConfig(); report.launchConfig = config.metadata;
+    browser = await deadline(chromium.launch(config.options), 31000, 'Browser launch');
   } catch (err) {
     report.blockers.push({ stage: 'browser-launch', message: err.message.slice(0, 6000) });
   }
   if (browser) {
     report.browser = browser.version();
+    report.gpu = await browserGpuMetadata(browser, deadline);
     await testViewport({ name: 'desktop', options: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 } });
     await testViewport({ name: 'mobile-landscape', options: { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } });
   }

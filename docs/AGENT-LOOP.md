@@ -43,6 +43,8 @@ npm test
 npm run build
 npm run qa:browser
 npm run qa:visual
+QA_SCOPE=contact npm run qa:visual
+npm run qa:stalls
 npm run package:itch
 npm run release:check
 ```
@@ -50,3 +52,5 @@ npm run release:check
 The browser script needs a permitted Chromium/Playwright host. `QA_BROWSER_PATH` selects an installed official browser; `PLAYWRIGHT_MODULE` optionally selects the installed package. Default game URL is `http://127.0.0.1:5173/`. Start it with `npm run dev`. Browser evidence goes to ignored `test-results/`; review findings go in `docs/reviews/`.
 
 `qa:visual` is a separate controlled-frame diagnostic: it drives actual application callbacks with explicit timestamps and uses real DOM input. Its images can support art review; its completion cannot approve autonomous frame scheduling, interactive responsiveness or physical-device performance. CI runs both suites and preserves separate artifacts.
+
+`qa:stalls` is a bounded matched-input diagnostic. Its normal and controlled cases use the same real mouse/keyboard methods, and it separates browser command time from report-write time. Traces preserve their collection limits. This diagnostic also cannot replace the ordinary smoke gate.
