@@ -19,11 +19,22 @@ const report = {
   browser: null, checks: [], contexts: [], blockers: [], localSourceHashes: {},
   limits: ['Viewport emulation is not a physical iPhone test.', 'This smoke suite does not certify a complete three-inning match or final visual quality.'],
 };
-await mkdir(outputDir, { recursive: true });
-for (const name of ['index.html', ...(await readdir('src', { recursive: true })).filter(p => /\.(js|css)$/.test(p)).map(p => 'src/' + p)]) {
-  try { report.localSourceHashes[name] = createHash('sha256').update(await readFile(name)).digest('hex'); } catch {}
-}
 let browser;
+let finishing = false;
+const suiteWatchdog = setTimeout(async () => {
+  if (finishing) return;
+  finishing = true;
+  report.blockers.push({ stage: report.stage || 'suite', message: 'Whole-suite 210000ms watchdog expired; remaining checks did not run.' });
+  try { await save(); } catch (err) { console.error('PENNANT_QA_SAVE_ERROR ' + err.message); }
+  try { if (browser) await deadline(browser.close(), 3000, 'Watchdog browser close'); } catch {}
+  process.exit(1);
+}, 210000);
+await deadline(mkdir(outputDir, { recursive: true }), 2000, 'Create evidence directory');
+await deadline((async () => {
+  for (const name of ['index.html', ...(await readdir('src', { recursive: true })).filter(p => /\.(js|css)$/.test(p)).map(p => 'src/' + p)]) {
+    report.localSourceHashes[name] = createHash('sha256').update(await readFile(name)).digest('hex');
+  }
+})(), 10000, 'Fingerprint source');
 function check(name, pass, detail) {
   report.checks.push({ name, pass: Boolean(pass), ...(detail === undefined ? {} : { detail }) });
 }
@@ -31,10 +42,23 @@ function deadline(promise, ms, label) {
   let timer;
   return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(label + ' exceeded ' + ms + 'ms')), ms); })]).finally(() => clearTimeout(timer));
 }
+function evaluate(page, fn) { return deadline(page.evaluate(fn), 10000, 'Page evaluation'); }
+async function checkpoint(stage) {
+  report.stage = stage;
+  console.log('PENNANT_QA_PHASE ' + stage);
+  await deadline(writeFile(resolve(outputDir, 'report.json'), JSON.stringify(report, null, 2) + '\n'), 2000, 'Report checkpoint');
+}
 async function save() {
   report.completedAt = new Date().toISOString();
-  report.status = report.blockers.length ? 'blocked' : report.checks.some(c => !c.pass) ? 'failed' : 'passed';
-  await writeFile(resolve(outputDir, 'report.json'), JSON.stringify(report, null, 2) + '\n');
+  const ran = new Set(report.checks.map(c => c.name));
+  report.notRun = ['desktop', 'mobile-landscape'].filter(name => !report.contexts.some(c => c.name === name)).map(name => name + ' viewport not started');
+  for (const record of report.contexts) {
+    record.notRun = record.expectedChecks.filter(name => !ran.has(name));
+    report.notRun.push(...record.notRun);
+    if (!record.flowCompleted) report.notRun.push(record.name + ' smoke flow incomplete');
+  }
+  report.status = report.blockers.length || report.notRun.length || report.checks.some(c => !c.pass) ? 'failed' : 'passed';
+  await deadline(writeFile(resolve(outputDir, 'report.json'), JSON.stringify(report, null, 2) + '\n'), 2000, 'Final report save');
   console.log(JSON.stringify({ status: report.status, checks: report.checks.length, failed: report.checks.filter(c => !c.pass).map(c => c.name), report: resolve(outputDir, 'report.json'), blockers: report.blockers.map(b => ({ stage: b.stage, reason: b.message.includes('socket() failed: Operation not permitted') ? 'Host denies Chrome socket syscall.' : b.message.split('\n')[0] })) }));
   if (process.env.QA_LOG_REPORT === '1') {
     console.log('PENNANT_QA_REPORT_BEGIN');
@@ -52,9 +76,11 @@ async function playwright() {
   }
 }
 async function snap(page, record, name) {
-  const path = resolve(outputDir, name + '.png');
+  if (!logProofNames.has(name)) return;
+  await checkpoint(name + ': capture JPEG');
+  const path = resolve(outputDir, name + '.jpg');
   const started = performance.now();
-  await page.screenshot({ path, fullPage: true, timeout: 60000 });
+  const jpeg = await deadline(page.screenshot({ path, type: 'jpeg', quality: 68, fullPage: true, timeout: 15000 }), 16000, 'Screenshot capture');
   const file = await stat(path);
   let renderer;
   try { renderer = await deadline(page.evaluate(() => window.__pennant?.scene?.getStats?.() || null), 10000, 'Renderer statistics'); }
@@ -64,9 +90,8 @@ async function snap(page, record, name) {
   check(name + ' screenshot written', file.size > 1000, file.size);
   if (process.env.QA_LOG_PREVIEW === '1' && logProofNames.has(name)) {
     // This opt-in is only for our authored game UI on the private review CI run.
-    // Keep the ordinary PNG and a JPEG copy as artifacts, and hash every log proof.
-    const jpegPath = resolve(outputDir, name + '.jpg');
-    const jpeg = await page.screenshot({ path: jpegPath, type: 'jpeg', quality: 68, fullPage: true, timeout: 60000 });
+    // Reuse these exact artifact bytes in logs; never render a second screenshot.
+    const jpegPath = path;
     const encoded = jpeg.toString('base64');
     const chunks = encoded.match(/.{1,46000}/g) || [];
     const sha256 = createHash('sha256').update(jpeg).digest('hex');
@@ -91,15 +116,22 @@ async function state(page) {
   }), 15000, 'Game state read');
 }
 async function testViewport(spec) {
-  const record = { name: spec.name, viewport: spec.options.viewport, timings: {}, screenshots: [], pageErrors: [], consoleErrors: [], requestFailures: [], httpErrors: [], evidence: [] };
+  const required = 'WebGL2 canvas initialized|title hides on play|historical rules selected|Culp team begins pitching|historical special button hidden|camera change releases keyboard focus|pitch selection updates control label|input launches a pitch|selected curve reaches the simulation|historical pitch has no special|pause state is active|pause freezes game state|pause control resumes|sound button toggles|arcade rules selected|arcade special launches and spends energy|Houston is selectable and bats first|no horizontal overflow|no page exceptions|no console errors|no failed application requests'.split('|');
+  required.push(...(spec.options.isMobile ? ['touch pitch selector visible', 'touch direction moves aim', 'touch action visible', 'arcade special button visible'] : ['keyboard moves aim']));
+  const expectedChecks = required.map(s => spec.name + ' ' + s);
+  for (const name of logProofNames) if (name.startsWith(spec.name + '-') && !name.endsWith('-failure')) expectedChecks.push(name + ' screenshot written');
+  const record = { name: spec.name, viewport: spec.options.viewport, expectedChecks, timings: {}, screenshots: [], pageErrors: [], consoleErrors: [], requestFailures: [], httpErrors: [], evidence: [] };
   report.contexts.push(record);
-  const context = await browser.newContext(spec.options);
-  const page = await context.newPage();
+  await checkpoint(spec.name + ': create context');
+  const context = await deadline(browser.newContext(spec.options), 10000, 'Context creation');
+  context.setDefaultTimeout(10000); context.setDefaultNavigationTimeout(20000);
+  const page = await deadline(context.newPage(), 10000, 'Page creation');
   page.on('pageerror', err => record.pageErrors.push(err.message));
   page.on('console', msg => { if (msg.type() === 'error' && !msg.location().url?.endsWith('/favicon.ico')) record.consoleErrors.push({ message: msg.text(), url: msg.location().url }); });
   page.on('requestfailed', req => record.requestFailures.push({ url: req.url(), error: req.failure()?.errorText }));
   page.on('response', response => { if (response.status() >= 400 && !response.url().endsWith('/favicon.ico')) record.httpErrors.push({ url: response.url(), status: response.status() }); });
   try {
+    await checkpoint(spec.name + ': startup');
     const started = performance.now();
     await page.goto(baseURL.href, { waitUntil: 'networkidle', timeout: 20000 });
     record.timings.navigationMs = Math.round(performance.now() - started);
@@ -110,10 +142,11 @@ async function testViewport(spec) {
       record.timings.qaHookWaitMs = Math.round(performance.now() - hookStarted);
       record.timings.startupMs = Math.round(performance.now() - started);
     }
-    const canvas = await page.locator('#game').evaluate(el => ({ width: el.width, height: el.height, webgl2: Boolean(el.getContext('webgl2')), bounds: el.getBoundingClientRect().toJSON() }));
-    const renderer = await page.evaluate(() => window.__pennant?.scene?.getStats?.() || null);
+    const canvas = await deadline(page.locator('#game').evaluate(el => ({ width: el.width, height: el.height, webgl2: Boolean(el.getContext('webgl2')), bounds: el.getBoundingClientRect().toJSON() })), 10000, 'Canvas inspection');
+    const renderer = await evaluate(page, () => window.__pennant?.scene?.getStats?.() || null);
     check(spec.name + ' WebGL2 canvas initialized', canvas.webgl2 && canvas.width > 0 && canvas.height > 0 && renderer?.drawCalls > 0, { canvas, renderer });
     await snap(page, record, spec.name + '-title');
+    await checkpoint(spec.name + ': historical controls');
     await page.locator('#ruleset').selectOption('historical');
     await page.locator('#play').click();
     await page.waitForTimeout(350);
@@ -127,43 +160,43 @@ async function testViewport(spec) {
     // A camera dropdown must release focus so it cannot swallow baseball keys.
     await page.locator('#camera').focus();
     await page.locator('#camera').selectOption('batting');
-    check(spec.name + ' camera change releases keyboard focus', await page.evaluate(() => document.activeElement?.id !== 'camera'));
+    check(spec.name + ' camera change releases keyboard focus', await evaluate(page, () => document.activeElement?.id !== 'camera'));
     await page.locator('#camera').selectOption('auto');
     if (spec.options.isMobile) {
       const selector = page.locator('#pitch-select');
       check(spec.name + ' touch pitch selector visible', await selector.isVisible());
       await selector.tap();
     } else {
-      await page.keyboard.press('z');
+      await deadline(page.keyboard.press('z'), 10000, 'Pitch selection key');
     }
     await page.waitForFunction(() => document.querySelector('#pitch-select')?.textContent === 'CURVE', undefined, { timeout: 5000, polling: 100 });
     check(spec.name + ' pitch selection updates control label', (await page.locator('#pitch-select').textContent()) === 'CURVE');
     if (!spec.options.isMobile) {
       const aimBefore = (await state(page)).aim;
-      await page.keyboard.down('ArrowRight');
+      await deadline(page.keyboard.down('ArrowRight'), 10000, 'Aim key down');
       await page.waitForTimeout(160);
-      await page.keyboard.up('ArrowRight');
+      await deadline(page.keyboard.up('ArrowRight'), 10000, 'Aim key up');
       const aimAfter = (await state(page)).aim;
       check(spec.name + ' keyboard moves aim', Number.isFinite(aimBefore?.x) && aimAfter?.x > aimBefore.x, { before: aimBefore, after: aimAfter });
-      await page.keyboard.press('Space');
+      await deadline(page.keyboard.press('Space'), 10000, 'Pitch action key');
       await page.waitForTimeout(100);
     } else {
       const direction = page.locator('#touch [data-key="ArrowRight"]');
       const directionBounds = await direction.boundingBox();
       const aimBefore = (await state(page)).aim;
       if (directionBounds) {
-        const cdp = await context.newCDPSession(page);
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: directionBounds.x + directionBounds.width / 2, y: directionBounds.y + directionBounds.height / 2 }] });
+        const cdp = await deadline(context.newCDPSession(page), 10000, 'Touch protocol creation');
+        await deadline(cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: directionBounds.x + directionBounds.width / 2, y: directionBounds.y + directionBounds.height / 2 }] }), 10000, 'Touch start');
         await page.waitForTimeout(160);
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-        await cdp.detach();
+        await deadline(cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }), 10000, 'Touch end');
+        await deadline(cdp.detach(), 3000, 'Touch protocol close');
       }
       const aimAfter = (await state(page)).aim;
       check(spec.name + ' touch direction moves aim', Number.isFinite(aimBefore?.x) && aimAfter?.x > aimBefore.x, { before: aimBefore, after: aimAfter });
       const action = page.locator('#touch [data-key="Space"]');
       check(spec.name + ' touch action visible', await action.isVisible());
       const bounds = await action.boundingBox();
-      if (bounds) await page.touchscreen.tap(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      if (bounds) await deadline(page.touchscreen.tap(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2), 10000, 'Touch action');
       await page.waitForTimeout(100);
     }
     const after = await state(page);
@@ -172,6 +205,7 @@ async function testViewport(spec) {
     check(spec.name + ' selected curve reaches the simulation', after.pitch?.type === 'curve', after.pitch);
     check(spec.name + ' historical pitch has no special', after.pitch?.special === false && after.pitcherEnergy === before.pitcherEnergy, after);
     await snap(page, record, spec.name + '-historical-play');
+    await checkpoint(spec.name + ': pause and cameras');
     const pause = page.locator('#pause');
     await pause.click();
     const pausedLabel = await pause.textContent();
@@ -196,6 +230,7 @@ async function testViewport(spec) {
       check(spec.name + ' sound button toggles', (await mute.getAttribute('aria-pressed')) !== prior);
     }
     await page.locator('#home').click();
+    await checkpoint(spec.name + ': arcade controls');
     await page.locator('#ruleset').selectOption('arcade');
     await page.locator('#play').click();
     await page.waitForTimeout(100);
@@ -206,14 +241,15 @@ async function testViewport(spec) {
       check(spec.name + ' arcade special button visible', await special.isVisible());
       await special.tap();
     } else {
-      await page.evaluate(() => document.activeElement?.blur());
-      await page.keyboard.press('x');
+      await evaluate(page, () => document.activeElement?.blur());
+      await deadline(page.keyboard.press('x'), 10000, 'Special action key');
     }
     await page.waitForTimeout(100);
     const specialPitch = await state(page);
     check(spec.name + ' arcade special launches and spends energy', specialPitch.pitch?.special === true && specialPitch.pitcherEnergy < arcade.pitcherEnergy && specialPitch.pitchCount === arcade.pitchCount + 1, { before: arcade, after: specialPitch });
     await snap(page, record, spec.name + '-arcade-play');
     await page.locator('#home').click();
+    await checkpoint(spec.name + ': Houston batting');
     await page.locator('#team').selectOption('away');
     await page.locator('#ruleset').selectOption('historical');
     await page.locator('#play').click();
@@ -223,8 +259,9 @@ async function testViewport(spec) {
     await page.locator('#camera').selectOption('batting');
     await page.waitForTimeout(650);
     await snap(page, record, spec.name + '-houston-batting');
-    const layout = await page.evaluate(() => ({ viewport: innerWidth, documentWidth: document.documentElement.scrollWidth, bodyWidth: document.body.scrollWidth }));
+    const layout = await evaluate(page, () => ({ viewport: innerWidth, documentWidth: document.documentElement.scrollWidth, bodyWidth: document.body.scrollWidth }));
     check(spec.name + ' no horizontal overflow', layout.documentWidth <= layout.viewport && layout.bodyWidth <= layout.viewport, layout);
+    record.flowCompleted = true;
   } catch (err) {
     check(spec.name + ' smoke flow completes', false, err.message);
     try { await snap(page, record, spec.name + '-failure'); }
@@ -233,13 +270,15 @@ async function testViewport(spec) {
     check(spec.name + ' no page exceptions', record.pageErrors.length === 0, record.pageErrors);
     check(spec.name + ' no console errors', record.consoleErrors.length === 0, record.consoleErrors);
     check(spec.name + ' no failed application requests', record.requestFailures.length === 0 && record.httpErrors.length === 0, { failed: record.requestFailures, httpErrors: record.httpErrors });
-    await context.close();
+    try { await deadline(context.close(), 3000, 'Context close'); } catch (err) { report.blockers.push({ stage: spec.name + ' cleanup', message: err.message }); }
+    await checkpoint(spec.name + ': complete');
   }
 }
 try {
   const { chromium } = await playwright();
   try {
-    browser = await chromium.launch({ headless: true, ...(process.env.QA_BROWSER_PATH ? { executablePath: process.env.QA_BROWSER_PATH } : {}) });
+    await checkpoint('launch browser');
+    browser = await deadline(chromium.launch({ headless: true, timeout: 30000, ...(process.env.QA_BROWSER_PATH ? { executablePath: process.env.QA_BROWSER_PATH } : {}) }), 31000, 'Browser launch');
   } catch (err) {
     report.blockers.push({ stage: 'browser-launch', message: err.message.slice(0, 6000) });
   }
@@ -251,6 +290,9 @@ try {
 } catch (err) {
   report.blockers.push({ stage: 'setup', message: err.message });
 } finally {
-  if (browser) await browser.close();
+  if (browser) try { await deadline(browser.close(), 3000, 'Browser close'); } catch (err) { report.blockers.push({ stage: 'browser cleanup', message: err.message }); }
   await save();
+  finishing = true; clearTimeout(suiteWatchdog);
+  try { await deadline(new Promise(done => process.stdout.write('', done)), 1000, 'Final log flush'); } catch {}
+  process.exit(process.exitCode || 0);
 }

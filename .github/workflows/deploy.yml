@@ -33,7 +33,7 @@ jobs:
         env:
           QA_LOG_PREVIEW: "1"
           QA_LOG_REPORT: "1"
-        run: npm run qa:browser
+        run: timeout --signal=TERM --kill-after=10s 240s npm run qa:browser
       - uses: actions/upload-artifact@v4
         if: always()
         with:
