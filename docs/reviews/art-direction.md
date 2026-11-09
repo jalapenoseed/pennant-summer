@@ -4,9 +4,9 @@ Review owner: Art direction agent. Scope: visual quality, readability and corres
 
 ## Current disposition
 
-**Round 6: visual milestone NOT APPROVED; several specific defects are visibly fixed.** Stable controlled runtime frames now confirm the roof obstruction is removed in both the static field camera and an actual live-ball state. Desktop/mobile plate framing preserves a clear release corridor. Field textures, the rounded apron and the horizontal Historical badge hold up in the new frames. Character continuity and posing are improved, but the principal figures still look like rigid procedural assemblies rather than the expressive adult athletes in the target. The sampled contact transition also replaces the batter with an upright runner before any visible follow-through.
+**Round 9: visual milestone HELD; contact continuity is visibly improved.** Ten actual sampled runtime frames now show the low/off-center pitch meeting the bat at its preserved endpoint, the same hitter remaining through follow-through, and that actor transitioning into a runner. The earlier center-plate reset and instant upright-runner replacement are fixed for this captured case. The oversized AI-catcher marker is also gone. A remaining action-readability defect is now clear: the catcher rises into the foreground and hides much of the hitter's hands/torso during the 80–180 ms follow-through. Principal characters and hero-visible park/material treatment remain below the selected art standard.
 
-The concept board remains the target, not a screenshot of achieved geometry. These seven controlled-RAF captures are valid visual evidence of the sampled renderer/game states. They do not certify ordinary animation cadence, real-time response, normal frame scheduling, sustained mobile performance or unsampled actions. The current review below distinguishes resolved defects, partial progress and remaining blockers; earlier rounds are retained as history.
+The concept board remains the target, not achieved runtime art. Round 9 advances the actual CPU simulation/scene every diagnostic step and submits the GPU at selected checkpoints. Its images are valid evidence of those sampled states, not proof of smooth continuous motion, ordinary interactive performance or physical-device readiness. Art acceptance depends on visible quality, not on whether a particular asset provider or pipeline was used. Earlier findings below are retained as review history; the round 9 section supplies the current detailed disposition.
 
 ## What makes the target work
 
@@ -76,6 +76,7 @@ Do not substitute generated concept imagery for runtime assets or report art gen
 | CI round 3 | Actual JPEGs from app commit `52e919e`; parent reports current `bfa6870` has the same game source. Desktop title, Houston batting, diamond camera, and mobile Historical play inspected. | **FAIL — visual milestone.** Real 3D assembly established; character silhouette, field materials and elevated camera need another production round. | Address the critical/major findings below, then capture the same views plus a real live-fielding play and contact sequence. |
 | CI round 5 / final session handoff | `88544b23180831643cff55d88d72d0f7ad75eceb`; actual desktop/mobile failure captures plus `proofs.json` and `report.json`. | **NOT APPROVED — incomplete retest.** Field texture/apron improvements and ruleset containment confirmed. Smoke flow failed timing limits; required character/camera/motion evidence absent. | Resume from the exact remaining evidence list below. No additional implementation round requested in this session. |
 | CI round 6 / controlled-frame review | `1dc089a92e9e040ed64f6371f6ebc6fa00896b3c`; seven actual controlled-RAF runtime captures and diagnostic state records. | **NOT APPROVED — partial visual progress.** Roof obstruction and overflowing rules label fixed; stable plate composition and live-ball framing now evidenced. Character quality and contact continuity remain below target. | Deliver a continuous hero plate-action sequence plus a close character review; retain the corrected camera/material work. Controlled frames do not prove normal performance. |
+| CI round 9 / contact sequence | `de8398f7355ea3eef3dc232627ebca75ea507926`; ten sampled runtime JPEGs and contact/actor diagnostic state records; CI `42588327866`. | **HELD — sampled contact fixes verified, final art not accepted.** Preserved impact endpoint, same visible actor through follow-through/run, and oversized marker removal evidenced. Catcher occlusion and character quality remain. | Retest a bounded catcher-pose/framing correction, then complete a hero character/kit quality pass. Obtain continuous-motion and ordinary-play evidence separately. |
 
 ## CI round 3 — observed findings
 
@@ -166,4 +167,41 @@ The bounded acceptance package for that task is:
 3. The same beat in the stable desktop and mobile plate cameras, followed by an automatic live-field view with readable ball and actor feedback. Keep the fixed roof geometry/camera and contained HUD intact.
 
 Secondary work after that beat: calm the checker pattern, enrich the hero-visible green deck/brick material hierarchy, and review a fielding/throw/catch action. Required later evidence still includes Arcade versus Historical effects, reduced-motion behavior, mobile fielding/safe areas, sustained ordinary play and final sourced character/park reference validation. None of those is approved by the current frames.
+
+## CI round 9 — contact and actor continuity review
+
+Source commit: `de8398f7355ea3eef3dc232627ebca75ea507926`.
+
+Source fingerprint: `00a5e1b1ccc8f94ea910d0f159badd415d941269ef9373b933fa1e5233b03bda`.
+
+CI run: `42588327866`. Evidence directory: `test-results/ci-round9/controlled-frame-visual-evidence/browser-visual-contact/`.
+
+All ten JPEGs were inspected independently, along with `diagnostic-report.json`: desktop plate, release, preimpact, impact, follow-through at 80 and 180 ms, first stride and live field; mobile impact and 180 ms follow-through. The diagnostic reports completion. Actual simulation and scene state advance at every CPU step, with one GPU submission at each sampled capture. This is neither a normal-performance test nor a continuous-motion recording.
+
+### What the samples establish
+
+| Sample | Observed / recorded state | Review conclusion |
+|---|---|---|
+| Desktop plate / release | Stable familiar framing; release sample has an action pose rather than only the idle mound stance. Ball corridor stays clear. | A genuine release state is evidenced. One release pose does not certify the full pitching animation or exact hand-to-ball departure. |
+| Desktop preimpact | Low/off-center incoming ball remains near the extending bat; hitter leans/reaches into the low contact. | The pose now responds to contact location instead of using a generic center-plate swing. |
+| Desktop and mobile impact | Ball visibly meets the bat. Incoming endpoint, contact record and outgoing origin agree at approximately `(-0.585, 0.5742, 0)`. Hitter stays visible with bat equipped. | **Prior center-reset/instant-replacement defects fixed for this captured case.** This is a sampled alignment pass, not coverage of all pitch/contact locations. |
+| Desktop +80 ms | Same model/mesh remains; bat still equipped; ball has moved outward from the preserved origin. Catcher rises and starts to cover the hitter. | Follow-through now exists. Its visual readability is already compromised by foreground occlusion. |
+| Desktop/mobile +180 ms | Hitter retains bat and follow-through state; root/yaw has begun blending toward the run. The standing catcher conceals most of the hitter's torso/hands in both view sizes. | **Major remaining composition/pose issue.** State continuity is supported, but the action the player should enjoy is hidden. |
+| Desktop first stride, +260 ms | Same actor/model/mesh changes role to runner; bat is explicitly unequipped after the follow-through interval; body pose is blending into run. One matching actor is reported throughout the desktop sequence. | **Same-actor handoff supported by images and state records.** No duplicated hitter or immediate idle-runner replacement in the sampled transition. Whether bat removal and the blend feel smooth still requires continuous playback. |
+| Desktop live field, +400 ms | Field camera is unobstructed; ball and departing runner remain visible; no large foreground AI marker. | Prior roof/oversized-marker improvements hold in this captured state. Full defensive-control and fly-ball cases remain untested by this sequence. |
+
+The current sequence uses the same batter model and mesh IDs through batting, follow-through and running within each diagnostic context. The actor root/yaw progresses from the plate pose toward the first-base run, rather than spawning a new upright model at contact. Hand-grip diagnostics support attachment through the retained-bat samples. These numerical records support the observed state transition; they do not replace a close view or a continuous animation review.
+
+### Remaining visual blockers
+
+1. **Catcher occlusion during follow-through.** Compare `contact-desktop-impact.jpg` with `contact-desktop-follow-80ms.jpg`, `contact-desktop-follow-180ms.jpg` and `contact-mobile-follow-180ms.jpg`. The catcher rises into the center foreground and blocks the hitter's hands, torso and weight transfer. A bounded presentation correction may hold the low catcher pose through the 0.28-second plate dwell while preserving simulation/root travel, then blend into the actual field/run pose. That proposed fix is not yet inspected or approved. A manually locked plate camera also needs a bounded transition; it must not wait indefinitely for an automatic camera cut.
+2. **Principal character/kit quality.** Foreground sleeves still read as capped rigid cylinders, cloth/pelvis transitions remain conspicuous, and the gloves/heads/uniform surfaces are simplified assemblies. These do not yet reproduce the target's expressive adult anatomy, shaped clothing and convincing leather/wood/cloth hierarchy. Better contact logic is progress, not final character art. A close three-quarter adult face and a bent/twisted full-body view are still missing.
+3. **Hero park/material refinement.** The field is improved and readable in the supplied views, but its repeated checker pattern and the simple rows of brick facades/thin bleachers remain schematic. Refine the hero-visible green structural depth and material grouping after the principal action/character blockers; do not prioritize more crowd instances or distant decoration.
+4. **Unsampled motion and play.** No continuous video proves cadence, foot planting, sliding, bat removal or camera-transition feel. No normal interactive performance, physical mobile readiness, complete defensive action or Arcade effect pass is supplied by these ten images. Maintain separate technical/gameplay gates.
+
+### Immediate next acceptance package
+
+For the catcher obstruction, rerun the same impact, +80 ms, +180 ms and first-stride desktop states and the +180 ms mobile state after the bounded presentation change. The hitter's hands, bat arc and upper-body turn must be readable; catcher root/AI behavior must remain intact. Include a manually locked plate case if its behavior differs from Auto. A camera revision, if needed, should use same-state before/after views and preserve control orientation; do not silently swap the hitter to the other side based on an unreviewed coordinate proposal.
+
+After that correction, the highest-value art task is a dedicated **hero character and equipment pass** evaluated in this now-working contact sequence: continuous athletic outer silhouette, deliberate adult face, believable cloth over bent joints, shaped glove and hands, and controlled material contrast. This can be accomplished with original authored or procedural assets; the acceptance standard is the rendered result. Do not label a provider submission, model-generation success or asset manifest as final art acceptance.
 

@@ -4,25 +4,34 @@
   "visual": "failed",
   "browser": "failed",
   "gameplay": "pending",
-  "sourceFingerprint": "d2949ede07d1e7d12b4b4d866e471d69d6415d1327325ad52774baccc76f4d4c",
+  "sourceFingerprint": "00a5e1b1ccc8f94ea910d0f159badd415d941269ef9373b933fa1e5233b03bda",
   "releaseApproved": false,
-  "reviewedSourceCommit": "1dc089a92e9e040ed64f6371f6ebc6fa00896b3c",
-  "ciRun": "https://github.com/jalapenoseed/pennant-summer/actions/runs/42580009906",
+  "reviewedSourceCommit": "de8398f7355ea3eef3dc232627ebca75ea507926",
+  "ciRun": "https://github.com/jalapenoseed/pennant-summer/actions/runs/42588327866",
   "simulationTests": {
-    "passed": 23,
-    "total": 23
+    "passed": 27,
+    "total": 27
   },
   "controlledVisualDiagnostic": {
     "status": "completed",
-    "checks": 19,
-    "screenshots": 7,
-    "interactiveApproval": false
+    "scope": "contact-sampled-gpu",
+    "checks": 70,
+    "screenshots": 10,
+    "interactiveApproval": false,
+    "continuousMotionApproval": false
+  },
+  "normalBrowserSmoke": {
+    "status": "failed",
+    "recordedChecks": 11,
+    "failedChecks": 3,
+    "requiredChecksNotRun": 45,
+    "incompleteFlowMarkers": 2
   },
   "notes": [
-    "23 Node tests pass. Full interactive gameplay acceptance remains pending.",
-    "Normal browser smoke failed screenshot/input timing bounds;46 required assertions were not run.",
-    "Separate controlled-frame diagnostic completed and provides seven actual stable views; it does not certify normal scheduling or performance.",
-    "Independent art review verifies roof obstruction and rules badge fixes; principal character quality and continuous contact/follow-through/run presentation still fail.",
-    "No release approval. Authored character production and remaining baseball milestone features remain open."
+    "27 Node tests pass; full interactive gameplay acceptance remains pending.",
+    "Normal browser smoke failed the desktop outer 16-second capture deadline and mobile Play locator 10-second timeout.",
+    "Separate sampled-GPU contact diagnostic passed 70 assertions and produced 10 actual app views; it does not certify continuous animation, normal scheduling or performance.",
+    "Contact origin, hitter identity, follow-through pose, live ball and runner progression, equipment release and camera timing are verified in sampled states.",
+    "Principal character art and full continuous presentation remain unapproved. No release approval; itch unchanged."
   ]
 }

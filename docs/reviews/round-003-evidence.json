@@ -1,0 +1,119 @@
+{
+  "sourceCommit": "de8398f7355ea3eef3dc232627ebca75ea507926",
+  "sourceFingerprint": "00a5e1b1ccc8f94ea910d0f159badd415d941269ef9373b933fa1e5233b03bda",
+  "ciRun": "https://github.com/jalapenoseed/pennant-summer/actions/runs/42588327866",
+  "jobId": 129063451390,
+  "sourceHashes": {
+    "index.html": "7215e8b827bc84524e44f33cff2110511f9bd74cb6e0fdf3e8bc8cafe8e450d1",
+    "src/art3d/player.js": "6e60eef188354a1638adcb555c786630895e161b5f395cb80d5ab7682965b11c",
+    "src/art3d/stadium.js": "3476e2519e9c4eac66c00126b9ca60943123c556a6c848503acfbd7c8ca6b8d5",
+    "src/main.js": "52f1e91ade54ecbebb797e2c87d6147ca9fde568c8ffe04286ad280b4d916676",
+    "src/rules.js": "01df69c9a4fefeb45cceb4908e42ad0997c50475a9605325ba488fd554657aec",
+    "src/scene3d.js": "fa935bb42840b6f258a1495c878ae2571776d687f8a0279a7cf27ec09045febb",
+    "src/simulation.js": "0b9b4d386dfb869ac4ff3b6f4a7130a4f68714d9e45f3e09ca13912724da03a6",
+    "src/style.css": "a445c84df03248e6a022a347d035a9c3b3828f7d97c7acd71df8dd9464f68a8b",
+    "src/vendor/three.core.js": "613e370f76638fdef83926642bf256dc9615684922de1ce1f63a8583e5d78578",
+    "src/vendor/three.module.js": "104f56145899722094556490d787aae0617cc2fc3382f31df02d724ea1aee341"
+  },
+  "proofs": [
+    {
+      "filename": "mobile-landscape-failure.jpg",
+      "category": "ordinary-smoke-failure",
+      "sha256": "a3b1d9f94ea2dbffafb808ec838d76531dc89445dd02c0c50f7abc87b192898f",
+      "bytes": 111252
+    },
+    {
+      "filename": "stalls-controlled.jpg",
+      "category": "matched-input-diagnostic",
+      "sha256": "f584a5fdb28106b6ca5376fd962e02bbdabbb25345f1e4ba90b7bbf616e15642",
+      "bytes": 136175
+    },
+    {
+      "filename": "contact-desktop-first-stride.jpg",
+      "category": "sampled-contact",
+      "sha256": "be33a76c1c73a259051fe608a6ba7e72505e7e5e7488617ac0b7b4f35d570ead",
+      "bytes": 143494
+    },
+    {
+      "filename": "contact-desktop-follow-180ms.jpg",
+      "category": "sampled-contact",
+      "sha256": "040f4bd252e145a51feae65eebbe84ec0abea9ef08bdf3741e17a472c597799a",
+      "bytes": 142437
+    },
+    {
+      "filename": "contact-desktop-follow-80ms.jpg",
+      "category": "sampled-contact",
+      "sha256": "5064964fc6686628c1a31b018a39af9310c1fb266f2de9f6db7529edf5abe4df",
+      "bytes": 142443
+    },
+    {
+      "filename": "contact-desktop-impact.jpg",
+      "category": "sampled-contact",
+      "sha256": "5b1d948f2d2378d8cdd44d242bc6478700dd489db8a3825c97ba878aa3255875",
+      "bytes": 140532
+    },
+    {
+      "filename": "contact-desktop-live-field.jpg",
+      "category": "sampled-contact",
+      "sha256": "59fe7d71861558a30ca19a0a1f8dab5b0b5108e08b20e695b1590fa8cb868d7f",
+      "bytes": 103944
+    },
+    {
+      "filename": "contact-desktop-plate.jpg",
+      "category": "sampled-contact",
+      "sha256": "4f82174966af9c1d03d779320a241778b7902cad022b129cb8c2e544fd2bfd19",
+      "bytes": 143130
+    },
+    {
+      "filename": "contact-desktop-preimpact.jpg",
+      "category": "sampled-contact",
+      "sha256": "ab7d391c2b48e1a3e014f45ea4f27547029d8aef899de867ffc9fe3479d72a8c",
+      "bytes": 141762
+    },
+    {
+      "filename": "contact-desktop-release.jpg",
+      "category": "sampled-contact",
+      "sha256": "86139af31c6489d721a661cef8fb1604f09624c3970b96e10907c1d0b0307c45",
+      "bytes": 141784
+    },
+    {
+      "filename": "contact-mobile-follow-180ms.jpg",
+      "category": "sampled-contact",
+      "sha256": "83b4adb8f4c67d8c7ea8f6ea06600464850d2c946958aba0292f8f805fe626bb",
+      "bytes": 129055
+    },
+    {
+      "filename": "contact-mobile-impact.jpg",
+      "category": "sampled-contact",
+      "sha256": "a6cc16c932b5e626521fd4e5aff859ece7a574c3ace8364d2aac43ccda999f61",
+      "bytes": 127968
+    }
+  ],
+  "artifacts": [
+    {
+      "id": 13660935147,
+      "name": "pennant-summer-html5",
+      "bytes": 465482,
+      "digest": "sha256:92839ca14213660a53504551637e02489ab52dda2c1bd6c26ae67cabdf6c4214"
+    },
+    {
+      "id": 13660306926,
+      "name": "controlled-frame-visual-evidence",
+      "bytes": 1357717,
+      "digest": "sha256:566d59156ffbc392d1d63524e00f5fc511112976705b952a83fa1239b6486916"
+    },
+    {
+      "id": 13659838796,
+      "name": "browser-stall-diagnostics",
+      "bytes": 615077,
+      "digest": "sha256:cfed801f5eb71a0b5458f8df20a31a7a0a966df661e7589021a097b77bd64206"
+    },
+    {
+      "id": 13659549976,
+      "name": "browser-qa-evidence",
+      "bytes": 109675,
+      "digest": "sha256:25a11069fc7314304a3178e442fe0593e949746978b75f1f64dbfab7bcb24f01"
+    }
+  ],
+  "scope": "Contact images are actual app scenes with controlled RAF callbacks and GPU submission only at sampled checkpoints. They cannot certify continuous rendering, normal responsiveness, FPS or physical mobile performance. Other proofs are separately categorized diagnostics or smoke failures."
+}
