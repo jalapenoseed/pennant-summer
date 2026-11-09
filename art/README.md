@@ -1,6 +1,6 @@
 # Pennant Summer art production
 
-State: source specifications prepared; no paid jobs submitted, no models admitted. The current playable uses code-drawn 2D art. Target visual direction remains colorful SNES-inspired **3D** from the concept board.
+State: source specifications prepared; no paid jobs submitted, no external models admitted. The current development branch uses an actual Three.js renderer with procedural 3D players and a ballpark. These are engineering assets awaiting visual approval; the target remains the detailed, colorful **3D** concept board. SNES inspiration describes pace and readability, not a low-quality graphics ceiling.
 
 ## Pipeline
 
@@ -11,7 +11,7 @@ State: source specifications prepared; no paid jobs submitted, no models admitte
 5. Inspect GLB, validate against the project budget, normalize only if needed, inspect and validate again. Build a canonical package with provenance, license, source hashes and receipts. Verify it.
 6. Run a `game-dev vendor admit` dry-run for this project and `public/assets/<asset-id>`. After authorized admission, retain the lock receipt and add its file hashes to `assets.lock.json`. Never mark a planned job as admitted.
 7. `npm run assets:check` enforces hashes and presence of provenance/admission records during every build. It is an additional project check; it does not replace canonical package verification or GPU review.
-8. Import only admitted assets into the future 3D renderer, test mobile LODs, animate, capture gameplay and review art inside the game.
+8. Import only admitted external assets into the existing 3D renderer, test mobile LODs, animate, capture gameplay and review art inside the game.
 
 ## Layout
 

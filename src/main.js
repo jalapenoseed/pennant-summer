@@ -1,78 +1,214 @@
-import {advanceRunners,scorePitch,walkRunners,inningAfterThirdOut,gameHasEnded} from './rules.js';
-const canvas=document.querySelector('#game');const ctx=canvas.getContext('2d');canvas.width=960;canvas.height=640;ctx.imageSmoothingEnabled=false;
-const W=960,H=640;const random=(a,b)=>a+Math.random()*(b-a);const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-let game,keys=new Set(),time=0,last=0,sound,muted=false;
-const menu=document.querySelector('#menu');
-let selectedRuleset='historical';
-function reset(){game={phase:'menu',inning:1,half:'top',outs:0,balls:0,strikes:0,score:[0,0],bases:[false,false,false],pitcherEnergy:3,batterEnergy:3,cursor:{x:480,y:330},aim:{x:480,y:330},pitch:null,ball:null,message:'',messageTimer:0,paused:false,ruleset:selectedRuleset,atBats:0,history:[],aiDelay:0,flash:0};}
-reset();
-function tone(f=360,d=.09,type='square',vol=.035){if(muted)return;try{sound ||= new(window.AudioContext||window.webkitAudioContext)();if(sound.state==='suspended')sound.resume();let o=sound.createOscillator(),g=sound.createGain();o.type=type;o.frequency.setValueAtTime(f,sound.currentTime);g.gain.setValueAtTime(vol,sound.currentTime);g.gain.exponentialRampToValueAtTime(.001,sound.currentTime+d);o.connect(g).connect(sound.destination);o.start();o.stop(sound.currentTime+d);}catch{}}
-function announce(s,seconds=1.4){document.querySelector('#status').textContent=s;game.message=s;game.messageTimer=seconds;game.history.unshift(s);game.history=game.history.slice(0,5)}
-const isPlayerBatting=()=>game.half==='bottom';
-function startAtBat(){game.balls=0;game.strikes=0;game.pitch=null;game.ball=null;game.phase='ready';game.cursor={x:480,y:326};game.aim={x:480,y:328};game.aiDelay=0.65;game.atBats++;}
-function begin(){selectedRuleset=document.querySelector('#ruleset').value;reset();menu.hidden=true;document.body.classList.add('playing');document.querySelector('#pause').textContent='Ⅱ';tone(440,.12);game.phase='ready';announce('1963 • PHILADELPHIA vs HOUSTON',2);startAtBat();}
-function finishGame(){game.phase='end';game.pitch=null;game.ball=null;document.body.classList.remove('playing');announce(game.score[0]>game.score[1]?'PHILADELPHIA WINS!':'HOUSTON WINS!',999);}
-function score(n){game.score[game.half==='top'?1:0]+=n;if(gameHasEnded(game))finishGame();}
-function nextBatter(){if(game.phase!=='end')startAtBat();}
-function out(msg){
- game.outs++;tone(190,.16);announce(msg);
- if(game.outs>=3){
-  if(gameHasEnded({...game,halfComplete:true})){finishGame();return;}
-  const next=inningAfterThirdOut(game.inning,game.half);game.inning=next.inning;game.half=next.half;game.outs=0;game.bases=[false,false,false];
-  game.pitcherEnergy=Math.min(5,game.pitcherEnergy+1);game.batterEnergy=Math.min(5,game.batterEnergy+1);
-  announce('SIDE RETIRED • '+(game.half==='top'?'TOP':'BOTTOM')+' '+game.inning,1.7);
- }
- nextBatter();
-}
-function pitchOutcome(type){let r=scorePitch(game,type);if(r.walk){let a=walkRunners(game.bases);game.bases=a.bases;score(a.runs);if(game.phase==='end')return;tone(550,.09);announce('BALL FOUR! WALK');nextBatter();return;}if(r.strikeout){out('STRIKE THREE!');return;}game.balls=r.balls;game.strikes=r.strikes;game.phase='ready';game.aiDelay=.8;announce(type==='ball'?'BALL!':type==='foul'?'FOUL BALL!':'STRIKE!',.65);}
-function throwPitch(superPitch=false){if(game.phase!=='ready')return;superPitch=superPitch&&game.ruleset==='arcade';const humanPitch=!isPlayerBatting();if(superPitch){if(humanPitch?game.pitcherEnergy<=0:game.batterEnergy<=0)return;if(humanPitch)game.pitcherEnergy--;else game.batterEnergy--;}
- const target=humanPitch?{...game.aim}:{x:random(396,564),y:random(246,412)};if(!humanPitch&&Math.random()<.18)target.x+=Math.random()<.5?-120:120;
- game.pitch={t:0,x:480,y:225,target,super:superPitch,humanPitch,swung:false,aiSwing:false,curve:random(-24,24),speed:superPitch?2.25:1.4+random(-.1,.2)};game.phase='pitch';tone(superPitch?720:240,.1,'sawtooth');
-}
-function swing(superSwing=false){if(game.phase!=='pitch'||!isPlayerBatting())return;superSwing=superSwing&&game.ruleset==='arcade'&&game.batterEnergy>0;const p=game.pitch;if(p.swung)return;p.swung=true;let dist=Math.hypot(game.cursor.x-p.x,game.cursor.y-p.y);let timing=Math.abs(p.t-.87);let tolerance=superSwing?.32:.23;let hit=dist<(superSwing?92:68)&&timing<tolerance;if(superSwing&&game.batterEnergy>0){game.batterEnergy--;hit=dist<115&&timing<.34;}else if(superSwing&&game.batterEnergy<=0){hit=false;}
- if(hit){hitBall(superSwing?1.35:1,dist,timing);}else{tone(150,.18);announce('SWING AND A MISS!',.7);}
-}
-function hitBall(power=1,dist=10,timing=.1){game.phase='flight';const quality=clamp(1-(dist/100+timing),0,1);const launch=random(-.35,.95)+quality*.4;let distance=(60+quality*230+random(-40,65))*power;let speed=1.2+quality*.7;game.ball={t:0,distance,launch,speed,angle:random(-1,1),endTime:1.35+distance/350,quality};game.pitch=null;game.flash=.16;tone(480,.22,'triangle',.1);announce(power>1?'THUNDER SWING!':'CRACK OF THE BAT!',.8);}
-function resolveBall(){const b=game.ball;if(!b)return;let distance=b.distance,quality=b.quality;game.ball=null;const roll=Math.random();if(distance>300&&b.launch>.1){let a=advanceRunners(game.bases,4);game.bases=a.bases;score(a.runs);if(game.phase==='end')return;tone(720,.3);announce('HOME RUN! +'+a.runs+' RUN'+(a.runs===1?'':'S'),2);nextBatter();return;}
- if(distance<90||roll<.18){out(b.launch>.5?'HIGH FLY CAUGHT!':'GROUND OUT!');return;}
- const bases=distance>235&&roll>.18?3:distance>155&&roll>.23?2:1;let a=advanceRunners(game.bases,bases);game.bases=a.bases;score(a.runs);if(game.phase==='end')return;tone(520,.14);announce(['','BASE HIT!','DOUBLE!','TRIPLE!'][bases]+(a.runs?' +'+a.runs+' RUN':'') ,1.5);nextBatter();}
-function aiBatterTick(dt){const p=game.pitch;if(!p||p.aiSwing)return;if(p.t>.8&&p.t<.95){p.aiSwing=true;const location=Math.hypot(p.target.x-480,p.target.y-330);const strike=location<105;const hitChance=(p.super?.25:.62)*(strike?1:.45);if(Math.random()<hitChance){hitBall(p.super?.8:1,random(10,85),random(.05,.22));}else if(Math.random()<.65){p.swung=true;announce('SWING AND A MISS!',.65);}}}
-function finishPitch(){const p=game.pitch;if(!p)return;const strike=Math.abs(p.target.x-480)<86&&Math.abs(p.target.y-327)<90;game.pitch=null;pitchOutcome(p.swung||strike?'strike':'ball');}
-function control(key){if(key==='KeyP'){if(['menu','end'].includes(game.phase))return;game.paused=!game.paused;document.querySelector('#pause').textContent=game.paused?'▶':'Ⅱ';return;}if(key==='Enter'&&(game.phase==='menu'||game.phase==='end')){begin();return;}if(game.paused)return;if(game.ruleset==='historical'&&key==='KeyX')key='Space';if(game.phase==='ready'&&isPlayerBatting()){if(key==='Space'||key==='KeyX')return;}else if(game.phase==='ready'){if(key==='Space'||key==='KeyX')throwPitch(key==='KeyX');}else if(game.phase==='pitch'&&isPlayerBatting()){if(key==='Space'||key==='KeyX')swing(key==='KeyX');}}
-window.addEventListener('keydown',e=>{if(e.target?.tagName==='SELECT'||e.target?.tagName==='INPUT'||e.target?.tagName==='BUTTON')return;if(['Space','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault();if(!keys.has(e.code))control(e.code);keys.add(e.code)});window.addEventListener('keyup',e=>keys.delete(e.code));window.addEventListener('blur',()=>{keys.clear();if(!['menu','end'].includes(game.phase)){game.paused=true;document.querySelector('#pause').textContent='▶';}});
-document.querySelectorAll('#touch button').forEach(b=>{const k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();control(k);keys.add(k);b.setPointerCapture(e.pointerId)});b.addEventListener('pointerup',()=>keys.delete(k));b.addEventListener('pointercancel',()=>keys.delete(k))});canvas.addEventListener('pointerdown',e=>{if(game.phase==='menu'||game.phase==='end'){begin();return}if(game.phase==='ready'||game.phase==='pitch'){if(!isPlayerBatting()||game.phase==='pitch')control('Space')}});
-function update(dt){time+=dt;if(game.paused||['menu','end'].includes(game.phase))return;document.querySelector('#touch .action').textContent=isPlayerBatting()?'SWING':'PITCH';document.querySelector('#touch .special').hidden=game.ruleset!=='arcade';game.flash=Math.max(0,game.flash-dt);game.messageTimer=Math.max(0,game.messageTimer-dt);const v=230*dt;const c=isPlayerBatting()?game.cursor:game.aim;if(keys.has('ArrowLeft'))c.x-=v;if(keys.has('ArrowRight'))c.x+=v;if(keys.has('ArrowUp'))c.y-=v;if(keys.has('ArrowDown'))c.y+=v;c.x=clamp(c.x,325,635);c.y=clamp(c.y,209,455);
- if(game.phase==='ready'){if(isPlayerBatting()){game.aiDelay-=dt;if(game.aiDelay<=0)throwPitch(false);return;}/* human Culp pitching waits for input */}
- if(game.phase==='pitch'){let p=game.pitch;p.t+=dt*p.speed;if(p.t<1){let ease=p.t; p.x=480+(p.target.x-480)*ease+Math.sin(ease*Math.PI)*p.curve;p.y=225+(p.target.y-225)*ease;if(!isPlayerBatting())aiBatterTick(dt);}else finishPitch();}
- if(game.phase==='flight'){game.ball.t+=dt;if(game.ball.t>=game.ball.endTime)resolveBall();}}
-function rect(x,y,w,h,color){ctx.fillStyle=color;ctx.fillRect(x|0,y|0,w|0,h|0)}function line(x,y,xx,yy,w,color){ctx.strokeStyle=color;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(xx,yy);ctx.stroke()}
-function txt(t,x,y,size=20,color='#fff',align='left',weight='bold'){ctx.fillStyle='#081222';ctx.font=`${weight} ${size}px monospace`;ctx.textAlign=align;ctx.fillText(t,x+2,y+2);ctx.fillStyle=color;ctx.fillText(t,x,y)}
-function drawStadium(){rect(0,0,W,H,'#273d6a');rect(0,90,W,265,'#5e95ae');ctx.fillStyle='#f6c786';ctx.beginPath();ctx.arc(765,138,52,0,Math.PI*2);ctx.fill();for(let i=0;i<95;i++){let x=(i*79+13)%960,y=145+((i*37)%85);rect(x,y,3,2,['#fff1c4','#e57a6c','#ffe8a2'][i%3]);}
- rect(0,225,960,85,'#b78f6c');for(let i=0;i<50;i++)rect(i*21,231+(i%3)*10,11,5,'#f0cf9d');rect(0,307,960,25,'#264c4a');rect(0,332,960,308,'#3e8c66');for(let i=0;i<6;i++)rect(0,357+i*55,960,16,i%2?'#39845f':'#448e6b');
- ctx.fillStyle='#bd8359';ctx.beginPath();ctx.moveTo(480,294);ctx.lineTo(860,575);ctx.lineTo(480,670);ctx.lineTo(100,575);ctx.closePath();ctx.fill();ctx.fillStyle='#6bb579';ctx.beginPath();ctx.moveTo(480,344);ctx.lineTo(750,562);ctx.lineTo(480,625);ctx.lineTo(215,562);ctx.closePath();ctx.fill();line(480,345,100,608,3,'#ece4c2');line(480,345,860,608,3,'#ece4c2');
- for(const [x,y] of [[480,351],[350,471],[610,471],[480,556]]){rect(x-7,y-6,14,12,'#f9ead0');}
- rect(459,400,42,12,'#c98e60');
- // 1960s-style pitcher and batter silhouettes
- ctx.fillStyle='#f2e6c2';ctx.beginPath();ctx.arc(480,284,12,0,Math.PI*2);ctx.fill();rect(468,295,24,39,'#f6eee0');rect(469,299,22,9,'#c93e37');rect(466,334,10,20,'#eee8d1');rect(485,334,10,20,'#eee8d1');rect(469,272,24,6,'#c73e37');
- ctx.fillStyle='#f0c79b';ctx.beginPath();ctx.arc(610,402,16,0,Math.PI*2);ctx.fill();rect(590,418,41,70,'#f6e2c5');rect(592,428,37,13,'#a32d35');rect(590,488,16,48,'#e5e7da');rect(613,488,16,48,'#e5e7da');line(587,425,559,386,11,'#a76c43');
- rect(410,236,140,204,'#ffffff10');ctx.strokeStyle='#f5dfaf99';ctx.lineWidth=2;ctx.strokeRect(401,245,158,184);
-}
-function drawHud(){rect(0,0,W,86,'#122842');rect(0,81,W,5,'#dfb45b');txt('PENNANT SUMMER',25,33,26,'#e9c984');txt('PHI',286,33,25,'#e8e4cc');txt(String(game.score[0]),347,33,30,'#ffe298');txt('HOU',413,33,25,'#e8e4cc');txt(String(game.score[1]),475,33,30,'#ffe298');txt((game.half==='top'?'▲':'▼')+' '+game.inning,566,33,24,'#fff');txt('OUTS '+game.outs,681,33,21,'#fff');txt('B '+game.balls+'  S '+game.strikes,810,33,20,'#aee7da');
- txt('PHILADELPHIA PHILLIES • RAY CULP 1963',22,67,16,'#9bbacc');txt(game.ruleset.toUpperCase()+' • 3 INNINGS',705,67,15,'#9bbacc');}
-function drawBases(){const xx=817,yy=140;const coords=[[xx,yy+55],[xx+47,yy],[xx-47,yy]];coords.forEach(([x,y],i)=>{ctx.save();ctx.translate(x,y);ctx.rotate(Math.PI/4);rect(-12,-12,24,24,game.bases[i]?'#f4b940':'#eee7ce');ctx.restore();});txt('ON BASE',815,216,15,'#d5e4de','center');}
-function drawPitch(){if(game.pitch){const p=game.pitch;ctx.fillStyle=p.super?'#ffb82c':'#fcf6e1';ctx.beginPath();ctx.arc(p.x,p.y,7+p.t*6,0,Math.PI*2);ctx.fill();if(p.super){ctx.strokeStyle='#f04f39';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(p.x-6,p.y-17);ctx.lineTo(p.x-11,p.y-34);ctx.stroke();}}
- if(game.phase==='ready'||(game.phase==='pitch'&&isPlayerBatting())){let c=isPlayerBatting()?game.cursor:game.aim;ctx.strokeStyle=isPlayerBatting()?'#ffe8af':'#94ffcd';ctx.lineWidth=3;ctx.strokeRect(c.x-18,c.y-18,36,36);line(c.x-25,c.y,c.x+25,c.y,1,ctx.strokeStyle);line(c.x,c.y-25,c.x,c.y+25,1,ctx.strokeStyle);}}
-function drawFlight(){const b=game.ball;if(!b)return;let t=clamp(b.t/b.endTime,0,1),x=480+t*b.angle*240,y=392-t*460*Math.max(.1,b.launch+.5)*Math.sin(t*Math.PI)+t*170;ctx.strokeStyle='#fff6a3';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(480,398);ctx.quadraticCurveTo(x,40,x,y);ctx.stroke();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(x,y,Math.max(3,9*(1-t)),0,Math.PI*2);ctx.fill();txt(Math.round(b.distance*t)+' FT',480,147,28,'#ffe79b','center');}
-function drawOverlay(){rect(0,561,W,79,'#122842e9');rect(0,561,W,3,'#ddb363');if(game.phase==='menu')return;
- if(game.phase==='end'){rect(150,190,660,270,'#102b48f5');txt(game.score[0]>game.score[1]?'PHILLIES WIN!':'HOUSTON WINS!',480,283,41,'#ffdf84','center');txt('FINAL '+game.score[0]+' – '+game.score[1],480,343,30,'#fff','center');txt('PRESS ENTER OR TAP TO REPLAY',480,411,21,'#b5e7de','center');return;}
- const mode=isPlayerBatting()?'AT BAT — PHILADELPHIA':'ON THE MOUND — RAY CULP';txt(mode,30,591,20,'#f7d99b');txt('ARROWS AIM • SPACE '+(isPlayerBatting()?'SWING':'PITCH')+(game.ruleset==='arcade'?' • X SPECIAL':''),30,620,17,'#eee5c8');if(game.ruleset==='arcade')txt('SUPER '+(isPlayerBatting()?game.batterEnergy:game.pitcherEnergy),825,595,21,'#f5c357','center');
- if(game.messageTimer>0)txt(game.message,480,119,24,'#fff0af','center');if(game.paused){rect(250,232,460,180,'#142b49ee');txt('PAUSED',480,310,45,'#fff0af','center');txt('PRESS P TO RESUME',480,363,22,'#e6e3d5','center');}
-}
-function draw(){drawStadium();drawPitch();drawFlight();drawHud();drawBases();drawOverlay();if(game.flash>0)rect(0,86,W,460,'#ffffff23');}
-function frame(now){let dt=Math.min((now-last)/1000||0,.04);last=now;update(dt);draw();requestAnimationFrame(frame);}requestAnimationFrame(frame);
+import {createMatch} from './simulation.js';
+import {createScene} from './scene3d.js';
 
-// DOM controls remain usable on mobile and inside an itch iframe.
-document.querySelector('#play').addEventListener('click',begin);
-document.querySelector('#pause').addEventListener('click',()=>control('KeyP'));
-document.querySelector('#home').addEventListener('click',()=>{keys.clear();reset();menu.hidden=false;document.body.classList.remove('playing');});
-document.querySelector('#mute').addEventListener('click',()=>{muted=!muted;document.querySelector('#mute').textContent=muted?'SOUND OFF':'SOUND ON';document.querySelector('#mute').setAttribute('aria-pressed',String(muted));if(muted)sound?.suspend();else sound?.resume();});
+const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(node => [node.id, node]));
+const baseLights = [...document.querySelectorAll('[data-base]')];
+const aimDot = ui['aim-pad'].querySelector('i');
+const canvas = ui.game, held = new Set(), aim = {x: 0, y: 0};
+const qaEnabled = new URLSearchParams(location.search).get('qa') === '1';
+const frameTiming = {samples: 0, lastMs: 0, maxMs: 0, totalMs: 0, lastWallDeltaMs: 0,
+  method: 'Synchronous app callback wall time, including scene submission and HUD. Excludes asynchronous GPU completion; not FPS.'};
+let match = createMatch({ruleset: 'historical', seed: 19630504, team: 'home'}), scene;
+let playing = false, paused = false, last = 0, muted = false, sound, crowdGain;
+let lastMessage = '', callTime = 0, lastPhase = '', pitchType = 'fastball', finalSignature = '';
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const text = (node, value) => { const next = String(value); if (node.textContent !== next) node.textContent = next; };
+const hide = (node, value) => { if (node.hidden !== value) node.hidden = value; };
+const moveStyle = (node, property, value) => { if (node.style[property] !== value) node.style[property] = value; };
+const isLive = state => ['live', 'throw'].includes(state.phase);
+function automaticCamera(state) {
+  const contact = state.contact;
+  const showingContact = contact && contact.age < contact.cameraDwellDuration;
+  return isLive(state) && !showingContact ? 'fielding' : state.isPlayerBatting ? 'batting' : 'pitching';
+}
+
+function audioStart() {
+  if (muted) return;
+  try {
+    sound ||= new (window.AudioContext || window.webkitAudioContext)();
+    sound.resume();
+    if (crowdGain) return;
+    const buffer = sound.createBuffer(1, sound.sampleRate * 3, sound.sampleRate), data = buffer.getChannelData(0);
+    let smooth = 0;
+    for (let i = 0; i < data.length; i++) { smooth = (smooth + Math.random() * .12 - .06) * .96; data[i] = smooth; }
+    const noise = sound.createBufferSource(); noise.buffer = buffer; noise.loop = true;
+    const filter = sound.createBiquadFilter(); filter.type = 'bandpass'; filter.frequency.value = 680; filter.Q.value = .5;
+    crowdGain = sound.createGain(); crowdGain.gain.value = .09;
+    noise.connect(filter).connect(crowdGain).connect(sound.destination); noise.start();
+  } catch { /* Audio is optional when the browser denies a context. */ }
+}
+function cue(kind) {
+  if (!sound || muted) return;
+  const time = sound.currentTime, oscillator = sound.createOscillator(), gain = sound.createGain();
+  oscillator.type = kind === 'bat' ? 'triangle' : 'sine';
+  oscillator.frequency.setValueAtTime(kind === 'bat' ? 600 : 180, time);
+  oscillator.frequency.exponentialRampToValueAtTime(90, time + .15);
+  gain.gain.setValueAtTime(kind === 'bat' ? .2 : .055, time);
+  gain.gain.exponentialRampToValueAtTime(.001, time + .2);
+  oscillator.connect(gain).connect(sound.destination); oscillator.start(time); oscillator.stop(time + .21);
+  if (kind === 'bat' && crowdGain) { crowdGain.gain.setTargetAtTime(.32, time, .1); crowdGain.gain.setTargetAtTime(.09, time + .8, .5); }
+}
+function setPaused(value) {
+  if (!playing || match.state.phase === 'end') return;
+  paused = value; held.clear(); hide(ui['pause-panel'], !paused); text(ui.pause, paused ? 'RESUME' : 'PAUSE');
+}
+function begin() {
+  match = createMatch({ruleset: ui.ruleset.value, team: ui.team.value, seed: 19630504});
+  playing = true; paused = false; aim.x = aim.y = 0; held.clear();
+  lastMessage = ''; lastPhase = ''; finalSignature = ''; pitchType = 'fastball'; callTime = 0;
+  for (const id of ['menu', 'pause-panel', 'final-panel']) hide(ui[id], true);
+  for (const id of ['scoreboard', 'player-strip', 'touch']) hide(ui[id], false);
+  text(ui.pause, 'PAUSE'); document.body.classList.add('playing'); audioStart(); ui.play.blur();
+}
+function title() {
+  playing = false; paused = false; held.clear(); document.body.classList.remove('playing'); hide(ui.menu, false);
+  for (const id of ['scoreboard', 'player-strip', 'touch', 'callout', 'aim', 'aim-pad', 'pause-panel', 'final-panel']) hide(ui[id], true);
+}
+function act(key) {
+  if (key === 'KeyP') { setPaused(!paused); return; }
+  if (key === 'Enter' && (!playing || match.state.phase === 'end')) { begin(); return; }
+  if (!playing || paused || match.state.phase === 'end') return;
+  const state = match.state;
+  const payload = {aimX: -aim.x, aimY: aim.y, type: pitchType,
+    power: key === 'KeyV' || held.has('ShiftLeft') || held.has('ShiftRight'), special: key === 'KeyX'};
+  if (key === 'KeyZ' && !state.isPlayerBatting && state.phase === 'ready') {
+    const types = ['fastball', 'curve', 'changeup']; pitchType = types[(types.indexOf(pitchType) + 1) % types.length]; return;
+  }
+  if (['Space', 'KeyX', 'KeyV'].includes(key)) {
+    if (state.phase === 'ready' && !state.isPlayerBatting) match.input('pitch', payload);
+    else if (state.phase === 'pitch' && state.isPlayerBatting) match.input('swing', payload);
+    else if (isLive(state)) match.input(state.isPlayerBatting ? 'advance' : 'throw', state.isPlayerBatting ? {} : {base: 1});
+  } else if (/^Digit[1-4]$/.test(key)) match.input('throw', {base: Number(key.slice(-1))});
+  else if (key === 'KeyQ') match.input('switch');
+  else if (key === 'KeyR') match.input('advance');
+  else if (key === 'KeyF') match.input('retreat');
+}
+window.addEventListener('keydown', event => {
+  if (['SELECT', 'INPUT'].includes(event.target?.tagName)) return;
+  if (['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.code)) event.preventDefault();
+  if (event.repeat) return;
+  held.add(event.code); act(event.code);
+});
+window.addEventListener('keyup', event => held.delete(event.code));
+window.addEventListener('blur', () => { held.clear(); setPaused(true); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
+document.querySelectorAll('[data-key]').forEach(button => {
+  button.addEventListener('pointerdown', event => {
+    event.preventDefault(); button.setPointerCapture(event.pointerId); held.add(button.dataset.key); act(button.dataset.key); audioStart();
+  });
+  const release = () => held.delete(button.dataset.key);
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(event, release);
+});
+canvas.addEventListener('pointermove', event => {
+  if (!playing || paused || event.pointerType === 'touch') return;
+  const rect = canvas.getBoundingClientRect();
+  aim.x = clamp((event.clientX - rect.left - rect.width * .5) / (rect.width * .15), -1, 1);
+  aim.y = clamp((rect.height * .55 - event.clientY + rect.top) / (rect.height * .2), -1, 1);
+});
+canvas.addEventListener('pointerdown', event => { if (event.pointerType !== 'touch') act('Space'); });
+ui.camera.addEventListener('change', event => event.target.blur());
+ui.play.addEventListener('click', begin); ui.replay.addEventListener('click', begin);
+ui.resume.addEventListener('click', () => setPaused(false)); ui.pause.addEventListener('click', () => setPaused(!paused));
+ui.home.addEventListener('click', title);
+ui.mute.addEventListener('click', () => {
+  muted = !muted; text(ui.mute, muted ? 'SOUND OFF' : 'SOUND ON'); ui.mute.setAttribute('aria-pressed', String(muted));
+  if (muted) sound?.suspend(); else audioStart();
+});
+
+function finalLineScore(state) {
+  const signature = JSON.stringify([state.lineScore, state.score, state.hits, state.errors]);
+  if (signature === finalSignature) return;
+  finalSignature = signature;
+  const table = ui['final-line-score'], header = document.createElement('tr');
+  const cell = (row, tag, value, scope) => {
+    const node = document.createElement(tag); node.textContent = String(value); if (scope) node.scope = scope; row.append(node); return node;
+  };
+  cell(header, 'th', 'CLUB', 'col');
+  for (const inning of state.lineScore) cell(header, 'th', inning.inning, 'col');
+  for (const label of ['R', 'H', 'E']) cell(header, 'th', label, 'col').classList.add('total');
+  const head = document.createElement('thead'); head.append(header);
+  const body = document.createElement('tbody');
+  for (const [team, name, index] of [['away', 'HOU', 1], ['home', 'PHI', 0]]) {
+    const row = document.createElement('tr'); cell(row, 'th', name, 'row');
+    for (const inning of state.lineScore) {
+      const skipped = inning[team + 'Status'] === 'not-needed';
+      const entry = cell(row, 'td', skipped ? '×' : inning[team] ?? '·');
+      if (skipped) entry.setAttribute('aria-label', 'Not needed');
+    }
+    for (const value of [state.score[index], state.hits[index], state.errors[index]]) cell(row, 'td', value).classList.add('total');
+    body.append(row);
+  }
+  const caption = document.createElement('caption'); caption.textContent = 'Inning-by-inning final score'; caption.className = 'sr-only';
+  table.replaceChildren(caption, head, body);
+}
+function hud(dt) {
+  const state = match.state, live = isLive(state), batting = state.isPlayerBatting;
+  text(ui['home-score'], state.score[0]); text(ui['away-score'], state.score[1]);
+  text(ui.inning, (state.half === 'top' ? '▲ ' : '▼ ') + state.inning);
+  text(ui.counts, `B ${state.balls}  S ${state.strikes} · ${state.outs} OUT${state.outs === 1 ? '' : 'S'}`);
+  text(ui['rules-label'], state.ruleset.toUpperCase());
+  for (const node of baseLights) {
+    const occupied = Boolean(state.bases[Number(node.dataset.base) - 1]);
+    if (node.classList.contains('occupied') !== occupied) node.classList.toggle('occupied', occupied);
+  }
+  const role = state.players.find(player => player.id === state.selectedFielderId)?.role;
+  const fieldName = ({P: 'PITCHER', C: 'CATCHER', '1B': 'FIRST BASE', '2B': 'SECOND BASE', '3B': 'THIRD BASE', SS: 'SHORTSTOP', LF: 'LEFT FIELD', CF: 'CENTER FIELD', RF: 'RIGHT FIELD'})[role] || 'TEAM DEFENSE';
+  text(ui['role-label'], live ? (batting ? 'ON THE BASEPATHS' : 'IN THE FIELD') : (batting ? 'AT THE PLATE' : 'ON THE MOUND'));
+  text(ui['player-label'], live ? (batting ? 'KEEP IT MOVING' : fieldName) : (batting ? (state.battingTeam === 'home' ? 'PHILADELPHIA' : 'HOUSTON') : (state.pitchingTeam === 'home' ? 'RAY CULP' : 'HOUSTON')));
+  text(ui.hint, live ? (batting ? 'R advance · F retreat · Space send runners' : 'Arrows move · Q switch · 1 / 2 / 3 / 4 throw to base') : (batting ? 'Arrows / mouse aim · Space contact swing · V / Shift power swing' : `Arrows / mouse aim · Space ${pitchType} · Z changes pitch · P pause`));
+  text(ui.action, live ? (batting ? 'RUN' : 'THROW 1B') : (batting ? 'SWING' : 'PITCH'));
+  hide(ui['base-buttons'], !live || batting); hide(ui.switch, !live || batting); hide(ui.runner, !live || !batting);
+  hide(ui['pitch-select'], live || batting); text(ui['pitch-select'], pitchType.toUpperCase()); hide(ui.power, live || !batting);
+  hide(ui.special, state.ruleset !== 'arcade' || live); hide(ui.energy, state.ruleset !== 'arcade');
+  text(ui.energy, `ARCADE ${batting ? state.batterEnergy : state.pitcherEnergy}%`);
+  const aiming = !live && ['ready', 'pitch'].includes(state.phase) && !paused;
+  hide(ui['aim-pad'], !aiming);
+  moveStyle(aimDot, 'left', `${50 + aim.x * 40}%`); moveStyle(aimDot, 'top', `${50 - aim.y * 40}%`);
+  if (aiming && scene.projectPoint) {
+    const point = scene.projectPoint({x: -aim.x * .65, y: .95 + aim.y * .75, z: 0});
+    hide(ui.aim, !point.visible); moveStyle(ui.aim, 'left', point.x + 'px'); moveStyle(ui.aim, 'top', point.y + 'px');
+  } else hide(ui.aim, true);
+  if (state.message && state.message !== lastMessage) {
+    lastMessage = state.message; callTime = 2.1; text(ui['call-text'], state.message); text(ui.status, state.message);
+    if (/OUT|STRIKE THREE/i.test(state.message)) cue('out');
+  }
+  callTime = Math.max(0, callTime - dt); hide(ui.callout, callTime === 0 || paused);
+  if (state.phase === 'live' && lastPhase === 'pitch') cue('bat');
+  lastPhase = state.phase;
+  if (state.phase === 'end') {
+    hide(ui['final-panel'], false); text(ui.winner, state.score[0] > state.score[1] ? 'Philadelphia wins!' : 'Houston wins!');
+    text(ui['final-score'], `HOU ${state.score[1]} — PHI ${state.score[0]} · ${state.inning} innings`); finalLineScore(state);
+    for (const id of ['touch', 'aim', 'aim-pad']) hide(ui[id], true);
+  }
+}
+function frame(now) {
+  const started = qaEnabled ? performance.now() : 0;
+  const elapsed = (now - last) / 1000 || 0, dt = Math.min(elapsed, .04); last = now;
+  if (playing && !paused) {
+    const x = (held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0);
+    const z = (held.has('ArrowUp') ? 1 : 0) - (held.has('ArrowDown') ? 1 : 0);
+    if (isLive(match.state)) match.input('move', {x: -x, z});
+    else { aim.x = clamp(aim.x + x * dt * 1.7, -1, 1); aim.y = clamp(aim.y + z * dt * 1.7, -1, 1); }
+    match.update(dt);
+  }
+  const state = match.state;
+  const camera = !playing ? 'overview' : ui.camera.value === 'auto' ? automaticCamera(state) : ui.camera.value;
+  scene.setCamera(camera); scene.update(state, paused ? 0 : dt);
+  if (playing) hud(paused ? 0 : dt);
+  if (qaEnabled) {
+    const duration = performance.now() - started;
+    frameTiming.samples++; frameTiming.lastMs = duration; frameTiming.maxMs = Math.max(frameTiming.maxMs, duration);
+    frameTiming.totalMs += duration; frameTiming.lastWallDeltaMs = elapsed * 1000;
+  }
+  requestAnimationFrame(frame);
+}
+try {
+  scene = createScene(canvas);
+  const resize = () => scene.resize(canvas.clientWidth, canvas.clientHeight);
+  window.addEventListener('resize', resize); resize(); requestAnimationFrame(frame);
+} catch (error) { hide(ui['error-panel'], false); text(ui['error-text'], error.message); hide(ui.menu, true); console.error(error); }
+if (qaEnabled) window.__pennant = {
+  get match() { return match; }, get scene() { return scene; }, aim, begin, act, setPaused,
+  get paused() { return paused; }, get playing() { return playing; },
+  get appFrameTiming() { return {...frameTiming, meanMs: frameTiming.samples ? frameTiming.totalMs / frameTiming.samples : 0}; },
+};

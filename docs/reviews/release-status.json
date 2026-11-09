@@ -1,0 +1,37 @@
+{
+  "version": "0.3.0-dev",
+  "stage": "3d-baseball-foundation",
+  "visual": "failed",
+  "browser": "failed",
+  "gameplay": "pending",
+  "sourceFingerprint": "00a5e1b1ccc8f94ea910d0f159badd415d941269ef9373b933fa1e5233b03bda",
+  "releaseApproved": false,
+  "reviewedSourceCommit": "de8398f7355ea3eef3dc232627ebca75ea507926",
+  "ciRun": "https://github.com/jalapenoseed/pennant-summer/actions/runs/42588327866",
+  "simulationTests": {
+    "passed": 27,
+    "total": 27
+  },
+  "controlledVisualDiagnostic": {
+    "status": "completed",
+    "scope": "contact-sampled-gpu",
+    "checks": 70,
+    "screenshots": 10,
+    "interactiveApproval": false,
+    "continuousMotionApproval": false
+  },
+  "normalBrowserSmoke": {
+    "status": "failed",
+    "recordedChecks": 11,
+    "failedChecks": 3,
+    "requiredChecksNotRun": 45,
+    "incompleteFlowMarkers": 2
+  },
+  "notes": [
+    "27 Node tests pass; full interactive gameplay acceptance remains pending.",
+    "Normal browser smoke failed the desktop outer 16-second capture deadline and mobile Play locator 10-second timeout.",
+    "Separate sampled-GPU contact diagnostic passed 70 assertions and produced 10 actual app views; it does not certify continuous animation, normal scheduling or performance.",
+    "Contact origin, hitter identity, follow-through pose, live ball and runner progression, equipment release and camera timing are verified in sampled states.",
+    "Principal character art and full continuous presentation remain unapproved. No release approval; itch unchanged."
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "sourceCommit": "1dc089a92e9e040ed64f6371f6ebc6fa00896b3c",
+  "sourceFingerprint": "d2949ede07d1e7d12b4b4d866e471d69d6415d1327325ad52774baccc76f4d4c",
+  "ciRun": "https://github.com/jalapenoseed/pennant-summer/actions/runs/42580009906",
+  "jobId": 129036244112,
+  "proofs": [
+    {
+      "sha256": "44eeca6a508b85cf572782c7a203cd9a8c5528f33db79fc041d8773a1e6b0dce",
+      "bytes": 133217,
+      "filename": "desktop-failure.jpg"
+    },
+    {
+      "sha256": "f77bc6d44752ae763513b8114b04a313299bd4f522de689e83c40e9f3720d543",
+      "bytes": 111257,
+      "filename": "mobile-landscape-failure.jpg"
+    },
+    {
+      "sha256": "4b50072d165c00641c085000badbf2bbcb0a6825906b34c352853b5367762922",
+      "bytes": 138748,
+      "filename": "controlled-desktop-title.jpg"
+    },
+    {
+      "sha256": "cae97bd0de31327b64ccd453fd1cf199408c4d68a55a81382345d98c086c4660",
+      "bytes": 143180,
+      "filename": "controlled-desktop-plate.jpg"
+    },
+    {
+      "sha256": "8f9e607e6400cb3b431460062bcac6d9bf39226c88dc047055ded92306cc3172",
+      "bytes": 106390,
+      "filename": "controlled-desktop-fielding-static.jpg"
+    },
+    {
+      "sha256": "015110fae7416764dbb58c7bcfb9e3d7881aa8497f3c7c4207f482b40143cbd0",
+      "bytes": 142375,
+      "filename": "controlled-desktop-pre-contact.jpg"
+    },
+    {
+      "sha256": "90884fa79e99a6eea6586815f61d380c8c9cfcdb8a730425228b6cb6e89c46fd",
+      "bytes": 141821,
+      "filename": "controlled-desktop-contact-after.jpg"
+    },
+    {
+      "sha256": "a88a8e8e9767a61cd41f9de66163964cd6d04fdd3a3fd7215b8ba77ff3695f7e",
+      "bytes": 104278,
+      "filename": "controlled-desktop-live-ball.jpg"
+    },
+    {
+      "sha256": "e558ed9aaf25df9d706ad50e03430f95a054bced037424186afbb59090d894eb",
+      "bytes": 130275,
+      "filename": "controlled-mobile-plate.jpg"
+    }
+  ],
+  "note": "Controlled-prefix images are actual app frames under a controlled RAF clock, not autonomous performance evidence. Other images are ordinary-smoke failure captures.",
+  "artifacts": [
+    {
+      "name": "controlled-frame-visual-evidence",
+      "id": 13656349814
+    },
+    {
+      "name": "browser-qa-evidence",
+      "id": 13657201949
+    },
+    {
+      "name": "pennant-summer-html5",
+      "id": 13657226749
+    }
+  ]
+}

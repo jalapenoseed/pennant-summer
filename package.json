@@ -1,6 +1,6 @@
 {
   "name": "pennant-summer",
-  "version": "0.2.0",
+  "version": "0.3.0-dev",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,7 +10,11 @@
     "test": "node --test tests/*.test.js",
     "assets:check": "node scripts/check-assets.js",
     "art:doctor": "node scripts/art-doctor.js",
-    "package:itch": "node scripts/package-itch.js"
+    "package:itch": "node scripts/package-itch.js",
+    "qa:browser": "node scripts/browser-qa.mjs",
+    "qa:visual": "node scripts/browser-qa-visual.mjs",
+    "qa:stalls": "node scripts/browser-qa-stalls.mjs",
+    "release:check": "node scripts/release-gate.js"
   },
   "engines": {
     "node": ">=22"
