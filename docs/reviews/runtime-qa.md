@@ -1,8 +1,18 @@
-# Runtime QA — round 6 evidence and diagnosis
+# Runtime QA — round003 diagnostic preparation and prior evidence
 
 Updated 2026-11-09. **Normal interactive smoke remains failed. Controlled-frame visual collection completed. Release approval remains withheld.** The controlled result establishes useful rendered and input evidence under an explicit test clock; it does not replace the normal scheduling gate.
 
-## Verified source and evidence
+## Round003 harness frozen; execution pending
+
+The current source fingerprint reported by integration is `85dd022e991b9fa2aa282d529521d930c816b19f41bd3fc96fcaec08cbf9faa4`. Integration reports 27 Node tests passing. Browser evidence for that source is **pending**; the round 6 results below apply only to their recorded earlier source.
+
+`scripts/browser-qa-stalls.mjs` now compares the same real mouse-click and keyboard primitives with automatic versus controlled RAF. It separates checkpoint/log time from protocol wall time, requests explicit wall-domain performance metrics, and collects a bounded browser trace (12-second span, approximately 12MiB read cap). Resource, trace, cleanup, and operation failures remain findings. The 210-second watchdog and outer CI limit remain unchanged. Case order and cold-start/cache differences remain limitations; this is a scheduling diagnostic, not the normal smoke gate.
+
+`QA_SCOPE=contact node scripts/browser-qa-visual.mjs` exercises the actual off-center low pitch using real aiming and swing inputs. The requested sequence covers release, preimpact, exact impact, +80/+180ms follow-through, first stride, and the automatic camera transition, with desktop and mobile impact/follow-through proofs. It checks the original incoming-pitch endpoint against both actual ball and contact records, one continuing simulation actor, retained rendered model/mesh IDs, hidden defensive marker while batting, and 1cm barrel-at-impact/left-hand grip tolerances. Physics continues during the follow-through. Bat-barrel coincidence is asserted only at impact.
+
+Both scripts pass syntax inspection. Independent gameplay review checked fixture timing and identified the two now-corrected evidence gaps (renderer diagnostics source and independent impact endpoint). No local browser execution, new performance result, or release approval is claimed. The existing normal interactive harness and its required assertions remain unchanged. Final source/proof hash verification follows the exact CI execution.
+
+## Verified round 6 source and evidence
 
 | Item | Identity / result |
 | --- | --- |
@@ -45,7 +55,7 @@ The normal failure frames reported 152–154 draw calls, about 398,000 submitted
 
 The separate diagnostic intercepts the app's RAF scheduling before load, then advances the actual queued callback with explicit timestamps. It leaves the real renderer and simulation intact. Real mouse input enters the game; real keyboard input aims and swings. No ball, runner or contact state is fabricated.
 
-All seven planned visual proofs were captured. The actual seeded swing produced contact quality **0.9455**, then a live ground ball and one runner. The live-ball proof records a real ball at approximately `(0.550, 0.269, 9.014)` metres in the automatic fielding view. The pre-contact proof is labeled honestly; the next proof is the first live frame, not a claim of a continuous follow-through animation. The engine currently hides the batter as it becomes a runner.
+All seven planned visual proofs were captured. The actual seeded swing produced contact quality **0.9455**, then a live ground ball and one runner. The live-ball proof records a real ball at approximately `(0.550, 0.269, 9.014)` metres in the automatic fielding view. The pre-contact proof is labeled honestly; the next proof is the first live frame, not a claim of a continuous follow-through animation. That earlier engine hid the batter as it became a runner; round003 changes require fresh evidence.
 
 Controlled menu mouse clicks completed in **7–81ms on desktop** and **15ms in the emulated mobile context**. Startup before the first manually rendered frame took 720ms and 685ms respectively. Capture calls took **1.163–7.922 seconds**. The whole controlled diagnostic took **173.7 seconds**, so it succeeded within its bound but was not generally fast.
 
@@ -91,7 +101,7 @@ SwiftShader is confirmed as the backend. This makes software rendering, asynchro
 3. **Change only the path implicated by that trace.** If frame presentation/submission waits dominate, test a render-cadence or platform/backend change while holding visual assets and resolution constant. If locator/actionability waits dominate, correct test synchronization or the observed UI behavior. Do not replace the required normal smoke with controlled capture.
 4. **Retest the ordinary game on the intended environment.** A permitted hardware-accelerated desktop and physical mobile Safari should establish target-device responsiveness, while CI retains its separately labeled backend results. Browser, gameplay and art acceptance must still match the same source fingerprint before release.
 
-No source changes or browser retries were made during this review. The only edited artifact is this runtime review.
+The round 6 evidence review made no source changes or browser retries. Round003 harness preparation is recorded separately above.
 
 ## Harness and prior evidence
 

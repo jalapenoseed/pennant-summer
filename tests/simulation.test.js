@@ -43,6 +43,20 @@ function assertRunTotals(state) {
   assert.deepEqual(state.score, lineTotals);
 }
 
+function offCentreContact(loaded = false) {
+  const match = createMatch({ seed: 19630504, team: 'away' });
+  if (loaded) match.state.bases = [true, true, true];
+  runUntil(match, s => s.phase === 'pitch' && s.pitch.progress >= 0.82, undefined, 2000, 0.005);
+  const pitch = { ...match.state.pitch };
+  const stance = { ...match.state.players.find(p => p.id === 'batter') };
+  match.input('swing', { aimX: pitch.aimX, aimY: pitch.aimY });
+  // Finish the actual flight, with a sub-nanosecond numerical allowance. The
+  // contact endpoint is resolved before any subsequent live-ball integration.
+  match.update(pitch.duration * (1 - pitch.progress) + 1e-10);
+  assert.equal(match.state.phase, 'live');
+  return { match, pitch, stance };
+}
+
 test('initial match exposes a 3D nine-defender field and Ray Culp on the mound', () => {
   const { state } = createMatch();
   assert.equal(state.pitcherName, 'Ray Culp');
@@ -335,4 +349,111 @@ test('walk-off home runs credit every runner and one hit', () => {
   assert.equal(match.state.lineScore[2].homeStatus, 'complete');
   assert.equal(match.state.hits[0], 1);
   assertRunTotals(match.state);
+});
+
+test('off-centre low pitch contact preserves the incoming world position', () => {
+  const { match, pitch } = offCentreContact();
+  const s = match.state;
+  assert.equal(pitch.aimX, -0.9);
+  assert.ok(pitch.aimY < -0.5);
+  const endpoint = { x: pitch.aimX * 0.65, y: 0.95 + pitch.aimY * 0.75, z: 0 };
+  for (const axis of ['x', 'y', 'z']) {
+    assert.ok(Math.abs(s.contact.position[axis] - endpoint[axis]) < 1e-9);
+    assert.ok(Math.abs(s.ball[axis] - endpoint[axis]) < 1e-8);
+  }
+  assert.ok(s.contact.age < 1e-8);
+  assert.deepEqual(s.lastContact.origin, s.contact.position);
+  const frozenOrigin = { ...s.contact.position };
+  match.update(0.08);
+  assert.deepEqual(s.contact.position, frozenOrigin);
+  assert.deepEqual(s.lastContact.origin, frozenOrigin);
+  assert.ok(Math.hypot(s.ball.x - frozenOrigin.x, s.ball.z - frozenOrigin.z) > 1);
+  assert.ok(s.runners.find(r => r.id === 'batter').progress > 0.01);
+});
+
+test('one visible hitter continuously follows through and joins the moving runner', () => {
+  const { match, stance } = offCentreContact();
+  const s = match.state;
+  const hitter = () => s.players.find(p => p.id === 'batter');
+  assert.equal(s.contact.batterId, 'batter');
+  assert.equal(s.runners.find(r => r.fromBase === 0).id, 'batter');
+  assert.equal(hitter().role, 'B');
+  assert.equal(hitter().action, 'followthrough');
+  assert.equal(hitter().equipment.bat, true);
+  assert.equal(hitter().x, stance.x);
+  assert.equal(hitter().z, stance.z);
+  assert.equal(hitter().angle, stance.angle);
+  let previous = { ...hitter() };
+  let observedFollowThrough = false;
+  let observedRunning = false;
+  for (let frame = 0; frame < 100; frame++) {
+    match.update(0.005);
+    const actor = hitter();
+    assert.equal(s.players.filter(p => p.id === 'batter' && !p.hidden).length, 1);
+    assert.equal(s.players.filter(p => p.team === s.battingTeam).length, 1);
+    assert.equal(s.runners.filter(r => r.fromBase === 0).length, 1);
+    assert.ok(Math.hypot(actor.x - previous.x, actor.z - previous.z) < 0.2, 'No root teleport across a 5ms step');
+    assert.ok(Math.abs(actor.angle - previous.angle) < 0.1, 'No abrupt turn at the role boundary');
+    assert.deepEqual(actor.contactTarget, s.contact.position);
+    if (s.contact.age < 0.24) {
+      observedFollowThrough = true;
+      assert.equal(actor.action, 'followthrough');
+      assert.equal(actor.role, 'B');
+      assert.equal(actor.equipment.bat, true);
+    } else {
+      observedRunning = true;
+      assert.equal(actor.action, 'run');
+      assert.equal(actor.role, 'R');
+      assert.equal(actor.equipment.bat, false);
+    }
+    previous = { ...actor };
+  }
+  const runner = s.runners.find(r => r.id === 'batter');
+  assert.ok(observedFollowThrough && observedRunning);
+  assert.equal(hitter().runBlend, 1);
+  assert.ok(Math.abs(hitter().x - BASES[1].x * runner.progress) < 1e-9);
+  assert.ok(Math.abs(hitter().z - BASES[1].z * runner.progress) < 1e-9);
+  assert.ok(runner.progress > 0.1);
+  assert.ok(s.ball.z > 10);
+});
+
+test('contact presentation does not duplicate or lose loaded-base runners', () => {
+  const { match } = offCentreContact(true);
+  const s = match.state;
+  assert.equal(s.runners.length, 4);
+  assert.equal(new Set(s.runners.map(r => r.id)).size, 4);
+  assert.equal(s.players.filter(p => p.team === s.battingTeam && !p.hidden).length, 4);
+  runUntil(match, state => state.phase === 'result' && state.lastPlay !== null);
+  assert.equal(s.bases.filter(Boolean).length + s.score[1] + s.outs, 4);
+  assertRunTotals(s);
+  runUntil(match, state => state.atBat === 1);
+  assert.equal(s.contact, null);
+  assert.equal(s.players.filter(p => p.id === 'batter' && !p.hidden).length, 1);
+  assert.equal(s.players.find(p => p.id === 'batter').role, 'B');
+});
+
+test('early and late valid swings approach the same contact pose without changing hit timing', () => {
+  for (const swingAt of [0.72, 0.94]) {
+    const match = createMatch({ seed: 19630504, team: 'away' });
+    const s = match.state;
+    runUntil(match, state => state.phase === 'pitch' && state.pitch.progress >= swingAt, undefined, 2000, 0.005);
+    const startProgress = s.pitch.progress;
+    const remaining = s.pitch.duration * (1 - startProgress);
+    match.input('swing', { aimX: s.pitch.aimX, aimY: s.pitch.aimY });
+    assert.equal(s.players.find(p => p.id === 'batter').contactSwingPhase, 0);
+    match.update(remaining * 0.5);
+    assert.ok(Math.abs(s.players.find(p => p.id === 'batter').contactSwingPhase - 0.5) < 1e-9);
+    match.update(remaining * 0.4999);
+    const before = s.players.find(p => p.id === 'batter');
+    assert.equal(s.phase, 'pitch');
+    assert.ok(before.contactSwingPhase > 0.9998);
+    match.update(remaining * 0.0001 + 1e-10);
+    const after = s.players.find(p => p.id === 'batter');
+    assert.equal(s.phase, 'live');
+    assert.equal(after.action, 'followthrough');
+    assert.equal(after.contactSwingPhase, 1);
+    assert.ok(Math.abs(after.x - before.x) < 1e-8);
+    assert.ok(Math.abs(after.z - before.z) < 1e-8);
+    assert.ok(Math.abs(s.lastContact.quality - (1 - Math.abs(startProgress - 0.82) * 2.6)) < 1e-9);
+  }
 });

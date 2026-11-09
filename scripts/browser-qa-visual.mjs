@@ -7,16 +7,17 @@ import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const outputDir = resolve(process.env.QA_VISUAL_OUTPUT_DIR || 'test-results/browser-visual');
+const contactScope = process.env.QA_SCOPE === 'contact';
+const outputDir = resolve(process.env.QA_VISUAL_OUTPUT_DIR || (contactScope ? 'test-results/browser-visual-contact' : 'test-results/browser-visual'));
 const url = new URL(process.env.QA_BASE_URL || 'http://127.0.0.1:5173/'); url.searchParams.set('qa', '1');
 const report = {
-  kind: 'controlled-frame-visual', status: 'running', startedAt: new Date().toISOString(), url: url.href,
+  kind: 'controlled-frame-visual', scope: contactScope ? 'contact' : 'full', status: 'running', startedAt: new Date().toISOString(), url: url.href,
   interactiveSmoke: { status: 'not-run', reason: 'Autonomous RAF is disabled. This diagnostic cannot certify normal frame scheduling, responsiveness or playable performance.' },
   method: 'Actual queued app RAF callbacks receive explicit synthetic timestamps; real DOM mouse and keyboard input; unmodified simulation state.',
   limits: ['Callback/render wall times include synchronous driver waits and exclude asynchronous GPU completion; they are not FPS.', 'Controlled-clock input success is not an interactive smoke pass.', 'Mobile viewport emulation is not physical mobile Safari.'],
   browser: null, stage: 'setup', localSourceHashes: {}, sourceFingerprint: null, checks: [], contexts: [], errors: [],
 };
-const expectedProofs = ['controlled-desktop-title', 'controlled-desktop-plate', 'controlled-desktop-fielding-static', 'controlled-desktop-pre-contact', 'controlled-desktop-contact-after', 'controlled-desktop-live-ball', 'controlled-mobile-plate'];
+const expectedProofs = contactScope ? ['contact-desktop-plate', 'contact-desktop-release', 'contact-desktop-preimpact', 'contact-desktop-impact', 'contact-desktop-follow-80ms', 'contact-desktop-follow-180ms', 'contact-desktop-first-stride', 'contact-desktop-live-field', 'contact-mobile-impact', 'contact-mobile-follow-180ms'] : ['controlled-desktop-title', 'controlled-desktop-plate', 'controlled-desktop-fielding-static', 'controlled-desktop-pre-contact', 'controlled-desktop-contact-after', 'controlled-desktop-live-ball', 'controlled-mobile-plate'];
 let browser, finalizing = false;
 function bounded(promise, ms, label) {
   let timer;
@@ -70,9 +71,9 @@ function installControlledFrames() {
 }
 function readAppState() {
   const qa = window.__pennant, s = qa?.match?.state;
-  return { phase: s?.phase, phaseTime: s?.phaseTime, pitch: s?.pitch, ball: s?.ball, lastContact: s?.lastContact,
+  return { phase: s?.phase, phaseTime: s?.phaseTime, pitch: s?.pitch, ball: s?.ball, lastContact: s?.lastContact, contact: s?.contact,
     isPlayerBatting: s?.isPlayerBatting, selectedFielderId: s?.selectedFielderId, runners: s?.runners,
-    batter: s?.players?.find(p => p.role === 'B'), aim: qa?.aim, playing: qa?.playing, paused: qa?.paused,
+    batter: s?.players?.find(p => p.role === 'B'), actor: s?.players?.find(p => p.id === 'batter'), matchingActors: s?.players?.filter(p => p.id === 'batter' && !p.hidden).length, renderActor: qa?.scene?.getStats?.().contactActor || null, aim: qa?.aim, playing: qa?.playing, paused: qa?.paused,
     menuHidden: document.querySelector('#menu')?.hidden, appFrameTiming: qa?.appFrameTiming || null, renderer: qa?.scene?.getStats?.() || null };
 }
 async function capture(page, record, name, state) {
@@ -93,18 +94,37 @@ async function capture(page, record, name, state) {
   await checkpoint();
 }
 async function runViewport(name, options, fullSequence) {
-  const record = { name, viewport: options.viewport, screenshots: [], frames: [], inputs: [], cpu: {}, pageErrors: [], consoleErrors: [], resourceErrors: [], startupMs: null };
+  const record = { name, viewport: options.viewport, screenshots: [], frames: [], batchTimings: [], inputs: [], cpu: {}, pageErrors: [], consoleErrors: [], resourceErrors: [], startupMs: null };
   report.contexts.push(record);
   let context, page, cdp;
   const read = () => operation(name + ': read app state', () => page.evaluate(readAppState));
-  const step = async (ms = 40, label = 'advance real app frame') => {
+  const batch = async (count, ms = 40, label = 'advance real app frames', stop = {}) => {
+    if (finalizing) throw new Error('Diagnostic stopped');
+    const checkpointStart = performance.now(); await checkpoint(name + ': ' + label); const checkpointMs = performance.now() - checkpointStart;
     const started = performance.now();
-    const result = await operation(name + ': ' + label, () => page.evaluate(delta => {
-      const timing = window.__pennantControlledFrames.step(delta), qa = window.__pennant, s = qa.match.state;
-      return { timing, state: { phase: s.phase, phaseTime: s.phaseTime, pitch: s.pitch, ball: s.ball, lastContact: s.lastContact, isPlayerBatting: s.isPlayerBatting, selectedFielderId: s.selectedFielderId, runners: s.runners, batter: s.players.find(p => p.role === 'B'), aim: qa.aim, playing: qa.playing, paused: qa.paused, menuHidden: document.querySelector('#menu').hidden, appFrameTiming: qa.appFrameTiming || null, renderer: qa.scene.getStats() } };
-    }, ms), 10000);
-    record.frames.push({ ...result.timing, hostRoundTripMs: Math.round(performance.now() - started), phase: result.state.phase, pitchProgress: result.state.pitch?.progress ?? null, appFrameTiming: result.state.appFrameTiming, renderCallTiming: result.state.renderer?.renderCallTiming });
+    const result = await bounded(page.evaluate(({ count, ms, stop }) => {
+      const frames = []; let qa, s;
+      for (let i = 0; i < Math.min(count, 16); i++) {
+        const timing = window.__pennantControlledFrames.step(ms); qa = window.__pennant; s = qa.match.state;
+        frames.push({ ...timing, phase: s.phase, pitchProgress: s.pitch?.progress ?? null, contactAge: s.contact?.age ?? null, appFrameTiming: qa.appFrameTiming, renderCallTiming: qa.scene.getStats().renderCallTiming });
+        if ((stop.phase && s.phase === stop.phase) || (stop.progress !== undefined && (s.phase !== 'pitch' || s.pitch.progress >= stop.progress))) break;
+      }
+      return { frames, state: { phase: s.phase, phaseTime: s.phaseTime, pitch: s.pitch, ball: s.ball, lastContact: s.lastContact, contact: s.contact, isPlayerBatting: s.isPlayerBatting, selectedFielderId: s.selectedFielderId, runners: s.runners, batter: s.players.find(p => p.role === 'B'), actor: s.players.find(p => p.id === 'batter'), matchingActors: s.players.filter(p => p.id === 'batter' && !p.hidden).length, renderActor: qa.scene.getStats().contactActor || null, aim: qa.aim, playing: qa.playing, paused: qa.paused, menuHidden: document.querySelector('#menu').hidden, appFrameTiming: qa.appFrameTiming || null, renderer: qa.scene.getStats() } };
+    }, { count, ms, stop }), 10000, name + ': ' + label);
+    const batchId = record.batchTimings.length;
+    record.batchTimings.push({ batchId, label, checkpointMs, protocolWallMs: performance.now() - started, frames: result.frames.length });
+    record.frames.push(...result.frames.map(frame => ({ ...frame, batchId })));
     return result.state;
+  };
+  const step = (ms = 40, label = 'advance real app frame') => batch(1, ms, label);
+  const interval = async (ms, label) => {
+    let state;
+    for (let i = 0; i < 16 && ms > .000001; i++) {
+      const count = Math.min(16, Math.floor(ms / 40));
+      if (count) { state = await batch(count, 40, label); ms -= count * 40; }
+      else { state = await step(ms, label); ms = 0; }
+    }
+    return state;
   };
   const select = (selector, value) => operation(name + ': select ' + selector + '=' + value, () => page.locator(selector).selectOption(value));
   const key = (method, value) => operation(name + ': keyboard ' + method + ' ' + value, () => page.keyboard[method](value));
@@ -114,6 +134,74 @@ async function runViewport(name, options, fullSequence) {
     const started = performance.now();
     await operation(name + ': real mouse click ' + selector, () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2));
     record.inputs.push({ type: 'real mouse click', selector, wallMs: Math.round(performance.now() - started), autonomousRAF: false });
+  };
+  const contactSequence = async () => {
+    await select('#ruleset', 'historical'); await select('#team', 'away'); await select('#camera', 'batting'); await click('#play');
+    let state = await step(40, 'settled contact-fixture plate');
+    if (fullSequence) await capture(page, record, 'contact-desktop-plate', state);
+    for (let i = 0; i < 3 && state.phase !== 'pitch'; i++) state = await batch(16, 40, 'batched wait for real AI pitch', { phase: 'pitch' });
+    if (state.phase !== 'pitch') throw new Error('Seeded contact fixture did not receive an actual pitch');
+    record.contactFixture = { seed: 19630504, team: 'away', incomingPitch: structuredClone(state.pitch) };
+    const target = { x: -state.pitch.aimX, y: state.pitch.aimY }, held = new Set(); let releaseCaptured = false;
+    for (let i = 0; i < 24; i++) {
+      const needed = new Set();
+      if (Math.abs(state.aim.x - target.x) > .045) needed.add(state.aim.x < target.x ? 'ArrowRight' : 'ArrowLeft');
+      if (Math.abs(state.aim.y - target.y) > .045) needed.add(state.aim.y < target.y ? 'ArrowUp' : 'ArrowDown');
+      for (const k of held) if (!needed.has(k)) { await key('up', k); held.delete(k); }
+      for (const k of needed) if (!held.has(k)) { await key('down', k); held.add(k); }
+      if (!needed.size) break;
+      state = await step(40, 'real keyboard aim during windup/release');
+      if (!releaseCaptured && state.pitch && !state.pitch.windingUp) { record.releaseState = state; if (fullSequence) await capture(page, record, 'contact-desktop-release', state); releaseCaptured = true; }
+      if (state.phase !== 'pitch' || state.pitch.progress > .72) break;
+    }
+    for (const k of held) await key('up', k);
+    for (let i = 0; i < 4 && state.phase === 'pitch' && state.pitch.progress < .80; i++) state = await batch(16, 40, 'batched approach to real swing window', { progress: .80 });
+    if (state.phase !== 'pitch' || state.pitch.progress > .92) throw new Error('No valid contact-fixture swing window');
+    await key('press', 'Space');
+    for (let i = 0; i < 3 && state.phase === 'pitch' && state.pitch.progress < .97; i++) state = await batch(16, 10, 'batched approach to immediate preimpact', { progress: .97 });
+    if (state.phase !== 'pitch') throw new Error('Contact fixture resolved before preimpact evidence');
+    const preimpact = state;
+    record.preimpact = preimpact;
+    const baselineRig = preimpact.renderActor;
+    const inspectRig = (label, frame) => {
+      const rig = frame.renderActor;
+      check(name + ' ' + label + ' retains rendered model and mesh', baselineRig?.modelId != null && baselineRig?.meshId != null && rig?.modelId === baselineRig.modelId && rig?.meshId === baselineRig.meshId, { baselineModel: baselineRig?.modelId, baselineMesh: baselineRig?.meshId, rig });
+      check(name + ' ' + label + ' hides defensive selection marker', frame.isPlayerBatting === true && frame.renderer?.selectionMarkerVisible === false, { isPlayerBatting: frame.isPlayerBatting, selectionMarkerVisible: frame.renderer?.selectionMarkerVisible });
+      if (rig?.equipment?.bat) check(name + ' ' + label + ' keeps left hand on bat', Number.isFinite(rig.leftGripError) && rig.leftGripError < .01, { leftGripError: rig.leftGripError, toleranceMetres: .01 });
+    };
+    inspectRig('preimpact', state);
+    if (fullSequence) await capture(page, record, 'contact-desktop-preimpact', state);
+    const remainingMs = Math.max(0, state.pitch.windupDuration - state.pitch.elapsed) * 1000 + state.pitch.duration * (1 - state.pitch.progress) * 1000;
+    state = await interval(remainingMs + .0000001, 'land on actual impact boundary');
+    const impact = state; record.impact = impact;
+    const incoming = record.contactFixture.incomingPitch;
+    const expectedImpact = { x: incoming.aimX * .65, y: .95 + incoming.aimY * .75, z: 0 };
+    const distance = point => point ? Math.hypot(point.x - expectedImpact.x, point.y - expectedImpact.y, point.z - expectedImpact.z) : Infinity;
+    check(name + ' exact incoming impact preserved', Boolean(state.contact && state.lastContact?.origin && state.ball) && [state.contact?.position, state.lastContact?.origin, state.ball].every(point => distance(point) < .000001) && state.contact.age < .00001, { expectedImpact, contact: state.contact, lastContact: state.lastContact, actualBall: state.ball, toleranceMetres: .000001 });
+    if (!state.contact || state.phase !== 'live') throw new Error('Real swing did not create the new live contact contract');
+    check(name + ' one continuous impact actor', state.matchingActors === 1 && state.actor?.id === preimpact.actor?.id && Math.hypot(state.actor.x - preimpact.actor.x, state.actor.z - preimpact.actor.z) < .001 && Math.abs(state.actor.angle - preimpact.actor.angle) < .001 && state.actor.equipment?.bat === true, { before: preimpact.actor, impact: state.actor });
+    inspectRig('impact', state);
+    check(name + ' rendered barrel meets actual impact', Number.isFinite(state.renderActor?.barrelDistance) && state.renderActor.barrelDistance < .01, { rig: state.renderActor, actualBall: state.ball, toleranceMetres: .01 });
+    check(name + ' rendered impact root and yaw remain continuous', Array.isArray(baselineRig?.root) && Array.isArray(state.renderActor?.root) && Math.hypot(...state.renderActor.root.map((value, index) => value - baselineRig.root[index])) < .001 && Math.abs(state.renderActor.yaw - baselineRig.yaw) < .001, { before: baselineRig, impact: state.renderActor });
+    await capture(page, record, 'contact-' + name + '-impact', state);
+    const age = async seconds => { const delta = (seconds - state.contact.age) * 1000; if (delta > .000001) state = await interval(delta, 'advance live contact to ' + Math.round(seconds * 1000) + 'ms'); return state; };
+    await age(.08); record.follow80 = state; inspectRig('follow80', state);
+    check(name + ' follow-through does not freeze physics', state.matchingActors === 1 && state.actor?.id === 'batter' && state.actor.role === 'B' && state.actor.equipment?.bat === true && state.runners[0]?.progress > 0 && Math.hypot(state.ball.x - impact.ball.x, state.ball.z - impact.ball.z) > .1, { actor: state.actor, ball: state.ball, runners: state.runners });
+    if (fullSequence) await capture(page, record, 'contact-desktop-follow-80ms', state);
+    await age(.18); record.follow180 = state; inspectRig('follow180', state);
+    await capture(page, record, 'contact-' + name + '-follow-180ms', state);
+    await age(state.contact.followThroughDuration + .02); record.firstStride = state; inspectRig('firstStride', state);
+    check(name + ' first stride keeps identity and releases bat', state.matchingActors === 1 && state.actor?.id === 'batter' && state.actor.role === 'R' && state.actor.action === 'run' && state.actor.equipment?.bat === false && state.actor.runBlend > 0, state.actor);
+    if (fullSequence) await capture(page, record, 'contact-desktop-first-stride', state);
+    await select('#camera', 'auto');
+    const dwell = state.contact.cameraDwellDuration;
+    await age(dwell - .005); record.beforeCameraBoundary = state;
+    check(name + ' automatic camera retains plate before dwell boundary', state.renderer?.camera === 'plate', { age: state.contact.age, dwell, camera: state.renderer?.camera });
+    await age(dwell + .005); record.afterCameraBoundary = state;
+    check(name + ' automatic camera switches after dwell boundary', state.renderer?.camera === 'field', { age: state.contact.age, dwell, camera: state.renderer?.camera });
+    await age(.40); record.liveField = state; inspectRig('liveField', state);
+    check(name + ' post-contact field view contains real moving play', ['live', 'throw'].includes(state.phase) && state.renderer?.camera === 'field' && state.runners.length > 0 && Boolean(state.ball), { phase: state.phase, ball: state.ball, runners: state.runners });
+    if (fullSequence) await capture(page, record, 'contact-desktop-live-field', state);
   };
   try {
     context = await operation(name + ': create context', () => browser.newContext(options));
@@ -133,6 +221,9 @@ async function runViewport(name, options, fullSequence) {
     record.cpu.before = await operation(name + ': baseline CPU counters', () => cdp.send('Performance.getMetrics'));
     let state = await step(40, 'render title frame');
     check(name + ' real app callback is queued', record.frames[0].callbacks > 0 && record.frames[0].pendingCallbacks > 0, record.frames[0]);
+    if (contactScope) {
+      await contactSequence();
+    } else {
     if (fullSequence) await capture(page, record, 'controlled-desktop-title', state);
     await select('#ruleset', 'historical'); await select('#team', 'home'); await click('#play');
     state = await step(40, 'settle plate camera');
@@ -172,6 +263,7 @@ async function runViewport(name, options, fullSequence) {
       for (let i = 0; i < 8; i++) state = await step(40, 'advance genuine batted ball');
       check('controlled live-ball capture contains a real play', ['live', 'throw'].includes(state.phase) && Boolean(state.ball) && state.runners.length > 0, { phase: state.phase, ball: state.ball, runners: state.runners.length });
       await capture(page, record, 'controlled-desktop-live-ball', state);
+    }
     }
     record.cpu.after = await operation(name + ': final CPU counters', () => cdp.send('Performance.getMetrics'));
     const before = Object.fromEntries(record.cpu.before.metrics.map(x => [x.name, x.value])), after = Object.fromEntries(record.cpu.after.metrics.map(x => [x.name, x.value]));

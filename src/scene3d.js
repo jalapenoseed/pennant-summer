@@ -95,13 +95,19 @@ export function createScene(canvas) {
     const seen=new Set();activePlayerCount=data.length;
     for(const p of data) {
       const id=String(p.id??`${p.team}-${p.role}`);seen.add(id);
+      // The batting athlete owns a bat-capable rig for both B and R roles.
+      // Equipment changes on that rig; contact never replaces its model.
+      const modelRole=id==='batter'?'B':p.role;
       let model=players.get(id);
-      if(!model||model.team!==(p.team==='away'?'away':'home')||model.role!==p.role){
+      if(!model||model.team!==(p.team==='away'?'away':'home')||model.role!==modelRole){
         if(model)model.dispose();
-        model=createPlayer({...p,id},materials);players.set(id,model);playerRoot.add(model.group);
+        model=createPlayer({...p,id,role:modelRole},materials);players.set(id,model);playerRoot.add(model.group);
       }
       model.group.visible=!p.hidden;
-      const presentation=p.role==='B'?{...p,contactTarget:{x:(state.pitch?.aimX||0)*.65,y:.95+(state.pitch?.aimY||0)*.75,z:.3}}:p;
+      const contact=id===state.contact?.batterId?state.contact:null;
+      const poseStart=contact?.followThroughDuration??.24,poseEnd=contact?(contact.runBlendStart??.12)+(contact.runBlendDuration??.32):.44;
+      const poseBlend=contact?THREE.MathUtils.smoothstep(contact.age,poseStart,poseEnd):1;
+      const presentation=modelRole==='B'?{...p,poseBlend,contactTarget:p.contactTarget||contact?.position||{x:(state.pitch?.aimX||0)*.65,y:.95+(state.pitch?.aimY||0)*.75,z:0}}:p;
       model.update(presentation,time,dt);
     }
     for(const [id,model] of players)if(!seen.has(id)){model.dispose();players.delete(id);}
@@ -117,7 +123,9 @@ export function createScene(canvas) {
     } else trailHistory=[];
     trail.visible=!!b&&String(state.ruleset).toLowerCase()==='arcade'&&!!(state.pitch?.special||state.specialActive||state.ball?.special);
     const selected=data.find(p=>String(p.id)===String(state.selectedFielderId));
-    ring.visible=arrow.visible=!!selected;
+    // A defensive control indicator belongs to user-controlled live fielding,
+    // not to the opposing catcher during a plate-view contact sequence.
+    ring.visible=arrow.visible=!!selected&&!state.isPlayerBatting&&['live','throw'].includes(state.phase)&&cameraMode==='field';
     if(selected){ring.position.set(selected.x||0,.058,selected.z||0);arrow.position.set(selected.x||0,2.7+Math.sin(time*4)*.05,selected.z||0);}
 
     if(cameraMode==='field') {
@@ -134,6 +142,7 @@ export function createScene(canvas) {
       targetPosition.set(-1.75,3.0,-7.0);targetLook.set(0,1.25,20);camera.fov=40;
     }
     const ease=cameraCutPending?1:1-Math.exp(-dt*6.5);camera.position.lerp(targetPosition,ease);lookAt.lerp(targetLook,ease);camera.lookAt(lookAt);camera.updateProjectionMatrix();cameraCutPending=false;
+    if(arrow.visible){const distance=camera.position.distanceTo(arrow.position),pixelsPerMetre=height/(2*Math.tan(THREE.MathUtils.degToRad(camera.fov/2))*Math.max(distance,.1));arrow.scale.setScalar(THREE.MathUtils.clamp(12/(.38*pixelsPerMetre),.15,3));}
     stadium.update(state,time);
     // The sun and architecture are static. Refresh quiet shadows at 5 Hz;
     // live baseball retains one shadow update per submitted frame.
@@ -145,7 +154,7 @@ export function createScene(canvas) {
     renderCallLast=performance.now()-renderStarted;renderSamples++;renderCallMaximum=Math.max(renderCallMaximum,renderCallLast);renderCallTimes.push(renderCallLast);renderCallTotal+=renderCallLast;if(renderCallTimes.length>120)renderCallTotal-=renderCallTimes.shift();
   }
   function projectPoint(point){projected.set(point.x||0,point.y||0,point.z||0);projected.project(camera);return{x:(projected.x*.5+.5)*width,y:(-.5*projected.y+.5)*height,visible:projected.z>-1&&projected.z<1&&Math.abs(projected.x)<1&&Math.abs(projected.y)<1};}
-  function getStats(){const i=renderer.info;return{renderer:'Three.js',revision:THREE.REVISION,drawCalls:i.render.calls,triangles:i.render.triangles,geometries:i.memory.geometries,textures:i.memory.textures,players:activePlayerCount,allocatedPlayers:players.size,crowd:stadium.crowdCount,camera:cameraMode,width,height,pixelRatio:renderer.getPixelRatio(),shadowMapSize:sun.shadow.mapSize.x,shadowUpdates,skippedUnchangedFrames,renderCallTiming:{lastMs:renderCallLast,meanMs:renderCallTimes.length?renderCallTotal/renderCallTimes.length:0,maxMs:renderCallMaximum,samples:renderSamples,windowSamples:renderCallTimes.length,method:'Synchronous renderer.render wall time; excludes asynchronous GPU completion. Not FPS.'}};}
+  function getStats(){const i=renderer.info;return{renderer:'Three.js',revision:THREE.REVISION,drawCalls:i.render.calls,triangles:i.render.triangles,geometries:i.memory.geometries,textures:i.memory.textures,players:activePlayerCount,allocatedPlayers:players.size,crowd:stadium.crowdCount,camera:cameraMode,width,height,pixelRatio:renderer.getPixelRatio(),shadowMapSize:sun.shadow.mapSize.x,shadowUpdates,skippedUnchangedFrames,contactActor:players.get(lastState.contact?.batterId||'batter')?.getDiagnostics()||null,selectionMarkerVisible:arrow.visible,renderCallTiming:{lastMs:renderCallLast,meanMs:renderCallTimes.length?renderCallTotal/renderCallTimes.length:0,maxMs:renderCallMaximum,samples:renderSamples,windowSamples:renderCallTimes.length,method:'Synchronous renderer.render wall time; excludes asynchronous GPU completion. Not FPS.'}};}
   function dispose(){if(disposed)return;disposed=true;for(const model of players.values())model.dispose();const geometries=new Set(),mats=new Set(),textures=new Set();scene.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.material)for(const m of Array.isArray(o.material)?o.material:[o.material])mats.add(m);});for(const kit of Object.values(materials)){if(Array.isArray(kit))for(const m of kit)mats.add(m);else if(kit?.isMaterial)mats.add(kit);else for(const m of Object.values(kit))if(m?.isMaterial)mats.add(m);}for(const m of mats)for(const value of Object.values(m))if(value?.isTexture)textures.add(value);for(const g of geometries)g.dispose();for(const m of mats)m.dispose();for(const t of textures)t.dispose();renderer.dispose();players.clear();}
   resize(width,height);
   return{update,resize,setCamera,projectPoint,getStats,dispose};

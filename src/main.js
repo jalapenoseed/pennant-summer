@@ -16,6 +16,11 @@ const text = (node, value) => { const next = String(value); if (node.textContent
 const hide = (node, value) => { if (node.hidden !== value) node.hidden = value; };
 const moveStyle = (node, property, value) => { if (node.style[property] !== value) node.style[property] = value; };
 const isLive = state => ['live', 'throw'].includes(state.phase);
+function automaticCamera(state) {
+  const contact = state.contact;
+  const showingContact = contact && contact.age < contact.cameraDwellDuration;
+  return isLive(state) && !showingContact ? 'fielding' : state.isPlayerBatting ? 'batting' : 'pitching';
+}
 
 function audioStart() {
   if (muted) return;
@@ -187,7 +192,7 @@ function frame(now) {
     match.update(dt);
   }
   const state = match.state;
-  const camera = !playing ? 'overview' : ui.camera.value === 'auto' ? (isLive(state) ? 'fielding' : state.isPlayerBatting ? 'batting' : 'pitching') : ui.camera.value;
+  const camera = !playing ? 'overview' : ui.camera.value === 'auto' ? automaticCamera(state) : ui.camera.value;
   scene.setCamera(camera); scene.update(state, paused ? 0 : dt);
   if (playing) hud(paused ? 0 : dt);
   if (qaEnabled) {

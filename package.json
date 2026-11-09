@@ -13,6 +13,7 @@
     "package:itch": "node scripts/package-itch.js",
     "qa:browser": "node scripts/browser-qa.mjs",
     "qa:visual": "node scripts/browser-qa-visual.mjs",
+    "qa:stalls": "node scripts/browser-qa-stalls.mjs",
     "release:check": "node scripts/release-gate.js"
   },
   "engines": {

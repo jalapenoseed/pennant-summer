@@ -173,6 +173,8 @@ export function createPlayer(spec, materials) {
 
   const rig=skinArticulatedSurfaces(group,['B','C','P'].includes(spec.role));
   let previousX=spec.x??0,previousZ=spec.z??0;
+  let renderedAction='idle',renderedPhase=0,renderedRole=spec.role,renderedTarget=null,batEquipped=spec.role==='B',gloveEquipped=!['B','R'].includes(spec.role),renderedPoseBlend=1;
+  const poseBones=[hips,torso,head,...arms.flatMap(a=>[a.shoulder,a.elbow]),...legs.flatMap(l=>[l.thigh,l.knee,l.foot]),bat];
   const down=new THREE.Vector3(0,-1,0),up=new THREE.Vector3(0,1,0);
   function aimArm(arm,target,side) {
     const origin=arm.shoulder.position,delta=target.clone().sub(origin),distance=THREE.MathUtils.clamp(delta.length(),.025,.565),direction=delta.normalize();
@@ -192,6 +194,47 @@ export function createPlayer(spec, materials) {
     leg.knee.quaternion.setFromUnitVectors(down,target.clone().sub(knee).applyQuaternion(leg.thigh.quaternion.clone().invert()).normalize());
     leg.foot.quaternion.copy(leg.thigh.quaternion).multiply(leg.knee.quaternion).invert();
   }
+  function runningPose(time) {
+    const wave=Math.sin(time*12+seed),opposite=-wave;
+    hips.position.set(0,.93+Math.abs(wave)*.045,0);torso.rotation.set(.16,0,0);head.rotation.set(0,0,0);
+    legs[0].thigh.rotation.set(wave*.65,0,0);legs[1].thigh.rotation.set(opposite*.65,0,0);
+    legs[0].knee.rotation.x=Math.max(0,-wave)*1.1;legs[1].knee.rotation.x=Math.max(0,wave)*1.1;
+    legs[0].foot.rotation.set(0,0,0);legs[1].foot.rotation.set(0,0,0);
+    arms[0].shoulder.rotation.set(opposite*.62,0,-.10);arms[1].shoulder.rotation.set(wave*.62,0,.10);
+    arms[0].elbow.rotation.set(-1.0,0,0);arms[1].elbow.rotation.set(-1.0,0,0);
+  }
+  function battingPose(data,phase,followThrough=false) {
+    const target=data.contactTarget||{x:0,y:.95,z:0};
+    const handedSide=(data.stanceX??spec.x??data.x??0)>0?-1:1;
+    const swing=followThrough?1:Math.sin(THREE.MathUtils.clamp(phase,0,1)*Math.PI/2);
+    const finish=followThrough?THREE.MathUtils.smoothstep(phase,0,1):0;
+    const reach=THREE.MathUtils.clamp((Math.hypot((data.x??0)-target.x,(data.z??0)-target.z)-1.1)/.65,0,1)*swing;
+    hips.position.set(0,.87-.15*reach,.40*reach*(1-finish*.35));
+    torso.rotation.set(.065+.24*reach,handedSide*(-.45-swing*.30-finish*.65),0);
+    head.rotation.set(0,-group.rotation.y-torso.rotation.y,0);
+    // Keep both cleats planted during the reach, rather than sliding the actor
+    // root to manufacture an impact. The simulation owns the root trajectory.
+    plantLeadFoot(legs[0],new THREE.Vector3(-.24,.055-hips.position.y,.035-hips.position.z));
+    plantLeadFoot(legs[1],new THREE.Vector3(.24,.055-hips.position.y,.035-hips.position.z));
+    group.updateMatrixWorld(true);
+    const shoulders=arms[0].shoulder.getWorldPosition(new THREE.Vector3()).add(arms[1].shoulder.getWorldPosition(new THREE.Vector3())).multiplyScalar(.5);
+    const contact=new THREE.Vector3(target.x,target.y,target.z),contactDirection=contact.clone().sub(shoulders).normalize();
+    // Impact falls on the outer barrel. Reaching derives from the actual pitch
+    // endpoint, including low/off-centre pitches, not a centre-plate reset.
+    const contactGrip=torso.worldToLocal(contact.clone().addScaledVector(contactDirection,-1.045));
+    const loadGrip=new THREE.Vector3(.10*handedSide,.44,.20);
+    const grip=loadGrip.lerp(contactGrip,swing);
+    if(followThrough)grip.lerp(new THREE.Vector3(-.08*handedSide,.47,.22),finish*.88);
+    aimArm(arms[1],grip,1);group.updateMatrixWorld(true);
+    const gripWorld=arms[1].hand.getWorldPosition(new THREE.Vector3());
+    const loadDirection=torso.localToWorld(grip.clone().add(new THREE.Vector3(.08,.85,-.40))).sub(gripWorld).normalize();
+    const direction=loadDirection.lerp(contact.clone().sub(gripWorld).normalize(),swing).normalize();
+    if(followThrough){direction.applyAxisAngle(up,-handedSide*finish*1.0);direction.y+=finish*.60;direction.normalize();}
+    const localTip=arms[1].hand.worldToLocal(gripWorld.clone().add(direction));
+    bat.quaternion.setFromUnitVectors(up,localTip.normalize());
+    const leftGrip=torso.worldToLocal(gripWorld.clone().addScaledVector(direction,.055));
+    aimArm(arms[0],leftGrip,-1);
+  }
   function update(data,time,dt) {
     const x=data.x??previousX,z=data.z??previousZ;
     const speed=Math.hypot(x-previousX,z-previousZ)/Math.max(dt||.016,.001);
@@ -202,14 +245,21 @@ export function createPlayer(spec, materials) {
     for(const l of legs){l.thigh.rotation.set(0,0,0);l.knee.rotation.set(0,0,0);l.foot.rotation.set(0,0,0);}
     arms[0].shoulder.rotation.z=-.10;arms[1].shoulder.rotation.z=.10;
     const action=(data.action||'idle').toLowerCase(),p=Number.isFinite(data.phase)?data.phase:0;
-    bat.visible=data.role==='B';glove.visible=data.role!=='B'&&data.role!=='R';
-    if(action.includes('run')||speed>1.7) {
-      const wave=Math.sin(time*12+seed), opposite=-wave;
-      hips.position.y=.93+Math.abs(wave)*.045;torso.rotation.x=.16;
-      legs[0].thigh.rotation.x=wave*.65;legs[1].thigh.rotation.x=opposite*.65;
-      legs[0].knee.rotation.x=Math.max(0,-wave)*1.1;legs[1].knee.rotation.x=Math.max(0,wave)*1.1;
-      arms[0].shoulder.rotation.x=opposite*.62;arms[1].shoulder.rotation.x=wave*.62;
-      arms[0].elbow.rotation.x=arms[1].elbow.rotation.x=-1.0;
+    renderedAction=action;renderedPhase=p;renderedRole=data.role;renderedTarget=data.contactTarget?{...data.contactTarget}:null;
+    batEquipped=data.equipment?.bat??data.role==='B';gloveEquipped=data.equipment?.glove??!['B','R'].includes(data.role);
+    // Bat/glove surfaces share the skinned mesh. Bone scale changes equipment
+    // explicitly without replacing the athlete or relying on Bone.visible.
+    bat.scale.setScalar(1);glove.scale.setScalar(1);
+    renderedPoseBlend=Number.isFinite(data.poseBlend)?THREE.MathUtils.clamp(data.poseBlend,0,1):1;
+    if(action==='followthrough') {
+      battingPose(data,p,true);
+    } else if(action.includes('run')||(speed>1.7&&data.role!=='B')) {
+      runningPose(time);
+      if(spec.role==='B'&&renderedPoseBlend<1&&data.contactTarget){
+        const runPose=poseBones.map(b=>({position:b.position.clone(),rotation:b.quaternion.clone()}));
+        battingPose(data,1,true);
+        poseBones.forEach((b,i)=>{b.position.lerp(runPose[i].position,renderedPoseBlend);b.quaternion.slerp(runPose[i].rotation,renderedPoseBlend);});
+      }
     } else if(action==='windup') {
       const wind=Math.sin(Math.min(p,1)*Math.PI*.5);
       hips.position.z=-wind*.035;
@@ -234,28 +284,7 @@ export function createPlayer(spec, materials) {
       arms[0].shoulder.rotation.x=-1.3;legs[0].thigh.rotation.x=-.35;
     } else if(data.role==='B') {
       const swinging=action.includes('swing')||action.includes('bat')&&p>0;
-      const swing=swinging?Math.sin(Math.min(p,1)*Math.PI*.62):0;
-      const handedSide=(data.x??0)>0?-1:1;
-      torso.rotation.y=handedSide*(-.45-swing*.30);head.rotation.y=-group.rotation.y-torso.rotation.y;
-      legs[0].thigh.rotation.set(-.25,0,-.16);legs[1].thigh.rotation.set(-.25,0,.16);
-      legs[0].knee.rotation.x=legs[1].knee.rotation.x=.45;
-      legs[0].foot.rotation.x=legs[1].foot.rotation.x=-.20;
-      hips.position.y=.87;torso.rotation.x=.065;
-      const target=data.contactTarget||{x:0,y:.95,z:.3};
-      const contactGripY=THREE.MathUtils.clamp((target.y+.30)/1.14-.9,.12,.52);
-      const grip=new THREE.Vector3(.10*handedSide,.44,.20).lerp(new THREE.Vector3(0,contactGripY,.38),swing);
-      aimArm(arms[1],grip,1);
-      group.updateMatrixWorld(true);
-      const gripWorld=arms[1].hand.getWorldPosition(new THREE.Vector3());
-      const loadTip=torso.localToWorld(grip.clone().add(new THREE.Vector3(.08,.85,-.40)));
-      const idleDirection=loadTip.sub(gripWorld).normalize();
-      const contactDirection=new THREE.Vector3(target.x,target.y,target.z).sub(gripWorld).normalize();
-      const direction=idleDirection.lerp(contactDirection,swing).normalize();
-      const localTip=arms[1].hand.worldToLocal(gripWorld.clone().add(direction));
-      bat.quaternion.setFromUnitVectors(up,localTip.normalize());
-      // Both hands remain on the handle throughout the swing.
-      const leftGrip=torso.worldToLocal(gripWorld.clone().addScaledVector(direction,.055));
-      aimArm(arms[0],leftGrip,-1);
+      battingPose(data,swinging?(Number.isFinite(data.contactSwingPhase)?data.contactSwingPhase:p):0,false);
     } else if(catching||action.includes('field')||action.includes('catch')||action.includes('ready')||(action==='idle'&&!['P','R'].includes(data.role))) {
       hips.position.y=catching?.51:.84;torso.rotation.x=catching?.24:.16;
       legs[0].thigh.rotation.set(catching?-1.1:-.35,0,-.19);legs[1].thigh.rotation.set(catching?-1.1:-.35,0,.19);
@@ -271,7 +300,15 @@ export function createPlayer(spec, materials) {
       torso.rotation.z=Math.sin(time*1.6+seed)*.012;
       if(data.role==='P') {arms[0].shoulder.rotation.x=-.85;arms[0].elbow.rotation.x=-1.0;arms[1].shoulder.rotation.x=-.8;arms[1].elbow.rotation.x=-1.0;}
     }
+    bat.scale.setScalar(batEquipped?1:0);glove.scale.setScalar(gloveEquipped?1:0);
+  }
+  function getDiagnostics(){
+    group.updateMatrixWorld(true);const grip=arms[1].hand.getWorldPosition(new THREE.Vector3()),tip=bat.localToWorld(new THREE.Vector3(0,.99,0)),barrelStart=bat.localToWorld(new THREE.Vector3(0,.36,0));
+    const leftHand=arms[0].hand.getWorldPosition(new THREE.Vector3());
+    const expectedLeft=grip.clone().addScaledVector(tip.clone().sub(grip).normalize(),.055);
+    const target=renderedTarget?new THREE.Vector3(renderedTarget.x,renderedTarget.y,renderedTarget.z):null;
+    return{id:spec.id,modelId:group.uuid,meshId:rig.skinned.uuid,role:renderedRole,action:renderedAction,phase:renderedPhase,poseBlend:renderedPoseBlend,root:group.position.toArray(),yaw:group.rotation.y,equipment:{bat:batEquipped,glove:gloveEquipped},batAttachment:'right-hand bone',batGrip:grip.toArray(),batBarrelStart:barrelStart.toArray(),batTip:tip.toArray(),leftHand:leftHand.toArray(),leftGripError:batEquipped?leftHand.distanceTo(expectedLeft):null,contactTarget:renderedTarget,barrelDistance:batEquipped&&target?new THREE.Line3(barrelStart,tip).closestPointToPoint(target,true,new THREE.Vector3()).distanceTo(target):null};
   }
   function dispose(){rig.skinned.geometry.dispose();rig.skeleton.dispose();group.removeFromParent();}
-  return {group,update,dispose,team,role:spec.role};
+  return {group,update,getDiagnostics,dispose,team,role:spec.role};
 }

@@ -62,6 +62,20 @@ function runnerPosition(progress) {
  *   X, pending as a blank/dash, and all numeric values literally.
  * - Three scheduled entries exist immediately; tied games append extra innings.
  *   inning/half retain the final half actually played when phase becomes end.
+ * Contact presentation contract (does not delay ball or runner simulation):
+ * - contact is null before contact; then {id, age, position, batterId,
+ *   followThroughDuration, runBlendStart, runBlendDuration, cameraDwellDuration}.
+ *   position and lastContact.origin preserve the exact incoming pitch endpoint.
+ * - Actor id 'batter' stays visible and matches its physical runner's id. It
+ *   uses role B/action followthrough for 0.24s, then role R/action run. Renderers
+ *   must retain the same model across that role change; equipment.bat is explicit.
+ * - Actor runBlend is the eased ROOT blend from stance to the moving runner,
+ *   over contact ages 0.12..0.44s. Animation pose may blend separately over
+ *   0.24..0.44s after the bat is hidden. contactTarget remains the impact point.
+ * - contact.age advances with real live play; default camera dwell is 0.28s.
+ * - Batter contactSwingPhase is presentation-only: 0 at swing input, 1 at
+ *   the pitch endpoint, retained as 1 through follow-through. Hit timing still
+ *   uses the original swing-input progress and is unaffected by pose timing.
  */
 export function createMatch(options = {}) {
   const state = {};
@@ -129,27 +143,45 @@ export function createMatch(options = {}) {
       name: role === 'P' ? state.pitcherName : `${state.teams[state.pitchingTeam].name} ${i + 1}`,
     }));
     state.players.push({ id: 'batter', role: 'B', team: state.battingTeam,
-      x: 1.25, z: 0.1, angle: -Math.PI / 2, action: 'idle', phase: 0, name: state.batterName });
+      x: 1.25, z: 0.1, angle: -Math.PI / 2, action: 'idle', phase: 0, name: state.batterName,
+      equipment: { bat: true, glove: false }, contactSwingPhase: 0 });
     syncRunnerPlayers();
     state.selectedFielderId = `${state.pitchingTeam}-P`;
   }
 
   function syncRunnerPlayers() {
-    state.players = state.players.filter(p => p.role !== 'R');
+    state.players = state.players.filter(p => p.role !== 'R' && (!live || p.id !== 'batter'));
     const runners = live ? state.runners.filter(r => !r.out && !r.scored)
       : state.bases.flatMap((occupied, i) => occupied ? [{ id: `base-${i + 1}`, progress: i + 1, targetBase: i + 1 }] : []);
     for (const runner of runners) {
       const pos = runnerPosition(runner.progress);
       const target = runnerPosition(runner.targetBase);
-      state.players.push({ id: runner.id, role: 'R', team: state.battingTeam,
+      const running = Math.abs(runner.progress - runner.targetBase) > 0.005;
+      const player = { id: runner.id, role: 'R', team: state.battingTeam,
         ...pos, angle: Math.atan2(target.x - pos.x, target.z - pos.z),
-        action: Math.abs(runner.progress - runner.targetBase) > 0.005 ? 'run' : 'idle',
-        phase: (clock * 2.5) % 1,
-      });
-    }
-    if (live) {
-      const batter = state.players.find(p => p.role === 'B');
-      if (batter) batter.hidden = true;
+        action: running ? 'run' : 'idle', phase: (clock * 2.5) % 1,
+        equipment: { bat: false, glove: false },
+      };
+      if (live && runner.fromBase === 0 && state.contact) {
+        const contact = state.contact, stance = live.batterPose;
+        const linearBlend = clamp((contact.age - contact.runBlendStart) / contact.runBlendDuration, 0, 1);
+        const rootBlend = linearBlend * linearBlend * (3 - 2 * linearBlend);
+        const angleDelta = Math.atan2(Math.sin(player.angle - stance.angle), Math.cos(player.angle - stance.angle));
+        const followingThrough = contact.age < contact.followThroughDuration;
+        Object.assign(player, {
+          x: stance.x + (pos.x - stance.x) * rootBlend,
+          z: stance.z + (pos.z - stance.z) * rootBlend,
+          angle: stance.angle + angleDelta * rootBlend,
+          role: followingThrough ? 'B' : 'R',
+          action: followingThrough ? 'followthrough' : running ? 'run' : 'idle',
+          phase: followingThrough ? contact.age / contact.followThroughDuration : player.phase,
+          name: state.batterName, hidden: false, runBlend: rootBlend,
+          runnerProgress: runner.progress, contactTarget: { ...contact.position },
+          contactSwingPhase: 1,
+          equipment: { bat: followingThrough, glove: false },
+        });
+      }
+      state.players.push(player);
     }
   }
 
@@ -161,6 +193,7 @@ export function createMatch(options = {}) {
     state.ball = null;
     state.pitch = null;
     state.throw = null;
+    state.contact = null;
     state.phase = 'ready';
     state.phaseTime = 0;
     readyTime = 0;
@@ -187,7 +220,7 @@ export function createMatch(options = {}) {
       lineScore: Array.from({ length: 3 }, (_, i) => emptyLine(i + 1)),
       balls: 0, strikes: 0, outs: 0,
       ruleset: config.ruleset, playerTeam: config.team, seed: config.seed,
-      ball: null, pitch: null, throw: null, players: [], runners: [],
+      ball: null, pitch: null, throw: null, contact: null, players: [], runners: [],
       selectedFielderId: null, message: '', bases: [false, false, false], atBat: 0,
       battingTeam: 'away', pitchingTeam: 'home', isPlayerBatting: false,
       pitcherEnergy: 100, batterEnergy: 100, lastContact: null, lastPlay: null,
@@ -309,6 +342,7 @@ export function createMatch(options = {}) {
     const batter = state.players.find(p => p.role === 'B');
     batter.action = 'swing';
     batter.phase = 0;
+    batter.contactSwingPhase = 0;
     return true;
   }
 
@@ -326,7 +360,7 @@ export function createMatch(options = {}) {
         aiPitchOutcome = 'contact';
       } else aiPitchOutcome = 'miss';
       const batter = state.players.find(p => p.role === 'B');
-      if (batter) { batter.action = 'swing'; batter.phase = 0; }
+      if (batter) { batter.action = 'swing'; batter.phase = 0; batter.contactSwingPhase = 0; }
     } else aiPitchOutcome = 'take';
   }
 
@@ -352,25 +386,30 @@ export function createMatch(options = {}) {
 
   function makeContact(quality) {
     const hitSwing = swing;
+    const origin = { ...state.ball };
+    const batter = state.players.find(p => p.id === 'batter');
+    const batterPose = { x: batter.x, z: batter.z, angle: batter.angle };
     const direction = clamp((0.82 - hitSwing.progress) * 3.2 + (random() - 0.5) * 1.16 - hitSwing.aimX * 0.18, -0.76, 0.76);
     const launch = hitSwing.power ? 0.55 + random() * 0.24
       : random() < 0.43 ? -0.16 + random() * 0.24 : 0.2 + random() * 0.48;
     const speed = (24 + quality * 8 + random() * 6) * (hitSwing.special ? 1.18 : 1);
     const horizontal = speed * Math.cos(launch);
-    state.ball = { x: 0, y: 0.9, z: 0.3 };
+    state.ball = { ...origin };
     const vx = Math.sin(direction) * horizontal;
     const vy = Math.sin(launch) * speed;
     const vz = Math.cos(direction) * horizontal;
-    const flight = (vy + Math.sqrt(vy * vy + 2 * GRAVITY * 0.9)) / GRAVITY;
-    const projected = { x: vx * flight, z: vz * flight };
+    const flight = (vy + Math.sqrt(vy * vy + 2 * GRAVITY * origin.y)) / GRAVITY;
+    const projected = { x: origin.x + vx * flight, z: origin.z + vz * flight };
     live = { vx, vy, vz, elapsed: 0, bounced: false, possessedBy: null,
       holdTime: 0, runs: 0, hit: true, startingBases: [...state.bases],
       totalOuts: 0, thirdForce: false, thrownBases: new Set(), tagged: null,
-      projected, label: 'Ball in play', settledTime: 0, throwFlight: null,
+      projected, label: 'Ball in play', settledTime: 0, throwFlight: null, batterPose,
     };
+    state.contact = { id: state.pitchCount, age: 0, position: { ...origin }, batterId: 'batter',
+      followThroughDuration: 0.24, runBlendStart: 0.12, runBlendDuration: 0.32, cameraDwellDuration: 0.28 };
     const aiExtra = !state.isPlayerBatting && Math.hypot(projected.x, projected.z) > 72 ? 2 : 1;
     const makeRunner = (base, forcedBase) => ({
-      id: `runner-${state.atBat}-${base}`, fromBase: base, progress: base,
+      id: base === 0 ? 'batter' : `runner-${state.atBat}-${base}`, fromBase: base, progress: base,
       targetBase: Math.min(4, base + aiExtra), forcedBase,
       speed: (base === 0 ? 6.7 : 6.9) + random() * 0.8, out: false, scored: false,
     });
@@ -382,7 +421,7 @@ export function createMatch(options = {}) {
     state.phase = 'live';
     state.phaseTime = 0;
     state.pitch = null;
-    state.lastContact = { quality, power: hitSwing.power, special: hitSwing.special, direction, launch, speed, projected };
+    state.lastContact = { quality, power: hitSwing.power, special: hitSwing.special, direction, launch, speed, projected, origin: { ...origin } };
     state.message = 'Ball in play!';
     const fielders = state.players.filter(p => p.role !== 'B' && p.role !== 'R');
     fielders.sort((a, b) => distance(a, projected) - distance(b, projected));
@@ -569,6 +608,7 @@ export function createMatch(options = {}) {
   function updateLive(dt) {
     if (!live) return;
     live.elapsed += dt;
+    if (state.contact) state.contact.age = live.elapsed;
     updateRunners(dt);
     if (live.throwFlight) {
       const throwState = live.throwFlight;
@@ -670,8 +710,13 @@ export function createMatch(options = {}) {
       if (pitcher) { pitcher.action = t < 0.7 ? 'pitch' : 'idle'; pitcher.phase = t; }
       if (!state.isPlayerBatting && t >= 0.78) chooseAISwing();
       const batter = state.players.find(p => p.role === 'B');
-      if (batter && swing) batter.phase = clamp((t - swing.progress) / 0.2, 0, 1);
-      else if (batter && aiPitchOutcome === 'miss') batter.phase = clamp((t - 0.78) / 0.2, 0, 1);
+      if (batter && swing) {
+        batter.phase = clamp((t - swing.progress) / 0.2, 0, 1);
+        batter.contactSwingPhase = clamp((t - swing.progress) / Math.max(1e-9, 1 - swing.progress), 0, 1);
+      } else if (batter && aiPitchOutcome === 'miss') {
+        batter.phase = clamp((t - 0.78) / 0.2, 0, 1);
+        batter.contactSwingPhase = clamp((t - 0.78) / 0.22, 0, 1);
+      }
       if (t >= 1) resolvePitch();
       return;
     }
